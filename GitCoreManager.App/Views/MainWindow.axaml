@@ -1,0 +1,311 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="GitCoreManager.App.Views.MainWindow"
+        Title="GitCore Manager — Desktop (.NET 8 + Avalonia)"
+        Width="1280"
+        Height="800"
+        MinWidth="1040"
+        MinHeight="660"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource WoodBackdropBrush}">
+
+  <DockPanel LastChildFill="True">
+
+    <!-- 1. Header gỗ ấm -->
+    <Border DockPanel.Dock="Top"
+            Background="{StaticResource WoodHeaderBrush}"
+            BorderBrush="{StaticResource WoodDarkBorderBrush}"
+            BorderThickness="0,0,0,2"
+            Padding="16,12">
+      <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+          <TextBlock Text="GitCore Manager"
+                     FontSize="19"
+                     FontWeight="Bold"
+                     Foreground="{StaticResource InkOnWoodBrush}" />
+          <TextBlock Text="{Binding ActiveViewTitle}"
+                     FontSize="12"
+                     Foreground="{StaticResource InkOnWoodMutedBrush}"
+                     Margin="0,2,0,0" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Content="Đồng bộ GitHub" Click="OnSyncGitHubClick" Classes="stardew wood" />
+          <Button Content="Đồng bộ GA4" Click="OnSyncGa4Click" Classes="stardew gold" />
+          <Button Content="Cài đặt" Tag="settings" Click="OnNavClick" Classes="stardew parchment" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- 2. Footer gỗ trạng thái -->
+    <Border DockPanel.Dock="Bottom"
+            Background="{StaticResource WoodFooterBrush}"
+            BorderBrush="{StaticResource WoodDarkBorderBrush}"
+            BorderThickness="0,2,0,0"
+            Padding="16,6">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0"
+                   Text="{Binding StatusMessage}"
+                   FontSize="12"
+                   Foreground="{StaticResource InkOnWoodBrush}"
+                   TextTrimming="CharacterEllipsis"
+                   VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1"
+                   Text="{Binding StatsSummary}"
+                   FontSize="12"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource InkOnWoodMutedBrush}"
+                   VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <!-- 3. Thân chính: Sidebar gỗ + Vùng giấy da -->
+    <Grid ColumnDefinitions="235,*">
+
+      <!-- Sidebar -->
+      <Border Grid.Column="0"
+              Background="{StaticResource WoodHeaderBrush}"
+              BorderBrush="{StaticResource WoodDarkBorderBrush}"
+              BorderThickness="0,0,2,0"
+              Padding="10,12">
+        <ScrollViewer>
+          <StackPanel Spacing="4">
+            <TextBlock Text="QUẢN LÝ DỰ ÁN" FontSize="10" FontWeight="Bold" Foreground="{StaticResource InkOnWoodMutedBrush}" Margin="8,4,0,2" />
+            <Button Content="GitHub Repositories" Tag="github" Click="OnNavClick" Classes="nav" />
+            <Button Content="GitHub Commits" Tag="github-commits" Click="OnNavClick" Classes="nav" />
+
+            <TextBlock Text="TÊN MIỀN &amp; DNS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource InkOnWoodMutedBrush}" Margin="8,12,0,2" />
+            <Button Content="Cloudflare DNS" Tag="cf-domains" Click="OnNavClick" Classes="nav" />
+
+            <TextBlock Text="TÌM KIẾM VÀ SEO" FontSize="10" FontWeight="Bold" Foreground="{StaticResource InkOnWoodMutedBrush}" Margin="8,12,0,2" />
+            <Button Content="Tổng quan SEO" Tag="seo-overview" Click="OnNavClick" Classes="nav" />
+            <Button Content="Google Search Console" Tag="gsc" Click="OnNavClick" Classes="nav" />
+            <Button Content="Bing Webmaster" Tag="bing" Click="OnNavClick" Classes="nav" />
+            <Button Content="Google Analytics 4" Tag="ga-manager" Click="OnNavClick" Classes="nav" />
+
+            <TextBlock Text="CÔNG CỤ" FontSize="10" FontWeight="Bold" Foreground="{StaticResource InkOnWoodMutedBrush}" Margin="8,12,0,2" />
+            <Button Content="Indexing (IndexNow)" Tag="indexing-hub" Click="OnNavClick" Classes="nav" />
+            <Button Content="Sitemap &amp; Robots" Tag="sitemap-robots" Click="OnNavClick" Classes="nav" />
+            <Button Content="PageSpeed &amp; Vitals" Tag="pagespeed-hub" Click="OnNavClick" Classes="nav" />
+            <Button Content="Schema &amp; Meta Tags" Tag="meta-auditor" Click="OnNavClick" Classes="nav" />
+
+            <TextBlock Text="HỆ THỐNG" FontSize="10" FontWeight="Bold" Foreground="{StaticResource InkOnWoodMutedBrush}" Margin="8,12,0,2" />
+            <Button Content="Cài đặt &amp; Tài khoản" Tag="settings" Click="OnNavClick" Classes="nav" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- Vùng nội dung chính (Giấy da ấm) -->
+      <Border Grid.Column="1"
+              Background="{StaticResource ParchmentMainBrush}"
+              Padding="16">
+        <Grid>
+
+          <!-- VIEW: Google Search Console -->
+          <Grid x:Name="ViewGsc" IsVisible="True" ColumnDefinitions="340,*">
+            <Border Grid.Column="0" Classes="card" Margin="0,0,14,0">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,10">
+                  <TextBlock Text="Website Search Console" FontSize="14" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button Content="Đăng nhập Google" Click="OnOpenGoogleAuthClick" Classes="stardew gold" />
+                  </StackPanel>
+                </StackPanel>
+                <ListBox ItemsSource="{Binding GscProperties}"
+                         SelectedItem="{Binding SelectedGscProperty}"
+                         Background="{StaticResource ParchmentLightBrush}"
+                         BorderBrush="{StaticResource ParchmentBorderBrush}"
+                         BorderThickness="1"
+                         CornerRadius="6">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Margin="4,4">
+                        <TextBlock Text="{Binding Domain}" FontWeight="Bold" FontSize="13" Foreground="{StaticResource InkPrimaryBrush}" />
+                        <TextBlock FontSize="11" Foreground="{StaticResource InkSecondaryBrush}">
+                          <Run Text="Clicks: " />
+                          <Run Text="{Binding Clicks}" />
+                          <Run Text="  |  Hiển thị: " />
+                          <Run Text="{Binding Impressions}" />
+                        </TextBlock>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </DockPanel>
+            </Border>
+
+            <Border Grid.Column="1" Classes="card">
+              <DockPanel>
+                <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                  <StackPanel Grid.Column="0">
+                    <TextBlock Text="{Binding SelectedGscProperty.Domain, FallbackValue='Chọn website bên trái'}"
+                               FontSize="16" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" />
+                    <TextBlock Text="{Binding SelectedGscProperty.SiteUrl}"
+                               FontSize="11" Foreground="{StaticResource InkMutedBrush}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                    <Button Content="Truy cập site" Click="OnVisitSiteClick" Classes="stardew parchment" />
+                    <Button Content="KT.SEO" Click="OnKtSeoClick" Classes="stardew parchment" />
+                    <Button Content="Đồng bộ 28 ngày" Click="OnSyncGscPropClick" Classes="stardew leaf" />
+                  </StackPanel>
+                </Grid>
+
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
+                  <Button Content="Sao chép từ khóa" Click="OnCopyKeywordsClick" Classes="stardew gold" />
+                  <Button Content="Lưu file TXT" Click="OnSaveKeywordsTxtClick" Classes="stardew wood" />
+                </StackPanel>
+
+                <TextBox Text="{Binding SelectedGscKeywordsText, Mode=OneWay}"
+                         IsReadOnly="True"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         Classes="stardew"
+                         Watermark="Danh sách từ khóa (mỗi từ khóa 1 dòng) sẽ hiển thị ở đây sau khi đồng bộ..." />
+              </DockPanel>
+            </Border>
+          </Grid>
+
+          <!-- VIEW: Google Analytics 4 -->
+          <Grid x:Name="ViewGa4" IsVisible="False" ColumnDefinitions="340,*">
+            <Border Grid.Column="0" Classes="card" Margin="0,0,14,0">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Thuộc tính GA4" FontSize="14" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" Margin="0,0,0,8" />
+                <ListBox ItemsSource="{Binding GaProperties}"
+                         SelectedItem="{Binding SelectedGaProperty}"
+                         Background="{StaticResource ParchmentLightBrush}"
+                         BorderBrush="{StaticResource ParchmentBorderBrush}"
+                         BorderThickness="1"
+                         CornerRadius="6">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Margin="4,4">
+                        <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" Foreground="{StaticResource InkPrimaryBrush}" />
+                        <TextBlock Text="{Binding MeasurementId}" FontSize="11" Foreground="{StaticResource InkSecondaryBrush}" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </DockPanel>
+            </Border>
+
+            <Border Grid.Column="1" Classes="card">
+              <StackPanel Spacing="10">
+                <TextBlock Text="{Binding SelectedGaProperty.Name, FallbackValue='Chọn thuộc tính GA4'}"
+                           FontSize="16" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="16">
+                  <Border Classes="inset"><TextBlock FontWeight="SemiBold" Foreground="{StaticResource InkPrimaryBrush}"><Run Text="Users (28d): "/><Run Text="{Binding SelectedGaProperty.ActiveUsers}"/></TextBlock></Border>
+                  <Border Classes="inset"><TextBlock FontWeight="SemiBold" Foreground="{StaticResource InkPrimaryBrush}"><Run Text="Views: "/><Run Text="{Binding SelectedGaProperty.ScreenPageViews}"/></TextBlock></Border>
+                  <Border Classes="inset"><TextBlock FontWeight="SemiBold" Foreground="{StaticResource LeafTextBrush}"><Run Text="Online: "/><Run Text="{Binding SelectedGaProperty.RealtimeUsers}"/></TextBlock></Border>
+                </StackPanel>
+                <TextBlock Text="Mã nhúng gtag.js:" FontWeight="SemiBold" Foreground="{StaticResource InkSecondaryBrush}" />
+                <TextBox Text="{Binding SelectedGaGtagCode, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" Height="150" Classes="stardew" />
+                <Button Content="Sao chép mã gtag.js" Click="OnCopyGtagClick" Classes="stardew gold" HorizontalAlignment="Left" />
+              </StackPanel>
+            </Border>
+          </Grid>
+
+          <!-- VIEW: GitHub Repositories -->
+          <Border x:Name="ViewGitHub" IsVisible="False" Classes="card">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Top" Text="Danh sách GitHub Repositories" FontSize="15" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" Margin="0,0,0,10" />
+              <ListBox ItemsSource="{Binding Repos}" Background="{StaticResource ParchmentLightBrush}" BorderBrush="{StaticResource ParchmentBorderBrush}" BorderThickness="1" CornerRadius="6">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="*,Auto" Margin="4,4">
+                      <StackPanel Grid.Column="0">
+                        <TextBlock Text="{Binding FullName}" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" />
+                        <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{StaticResource InkMutedBrush}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Text="{Binding Language}" FontSize="11" Foreground="{StaticResource InkSecondaryBrush}" VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </Border>
+
+          <!-- VIEW: Cloudflare DNS -->
+          <Border x:Name="ViewCloudflare" IsVisible="False" Classes="card">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Top" Text="Tên miền Cloudflare DNS" FontSize="15" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" Margin="0,0,0,10" />
+              <ListBox ItemsSource="{Binding Zones}" Background="{StaticResource ParchmentLightBrush}" BorderBrush="{StaticResource ParchmentBorderBrush}" BorderThickness="1" CornerRadius="6">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="*,Auto" Margin="4,4">
+                      <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" />
+                      <TextBlock Grid.Column="1" Text="{Binding Status}" FontSize="11" Foreground="{StaticResource LeafTextBrush}" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </Border>
+
+          <!-- VIEW: SEO Tools (IndexNow / Robots / PageSpeed / Meta) -->
+          <Border x:Name="ViewTools" IsVisible="False" Classes="card">
+            <StackPanel Spacing="10">
+              <TextBlock Text="Công cụ Kiểm tra &amp; Tối ưu SEO" FontSize="15" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" />
+              <TextBox Text="{Binding ToolDomainInput}" Watermark="Nhập tên miền (ví dụ: videodown.io.vn)" Classes="stardew" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Kiểm tra Robots &amp; Sitemap" Tag="robots" Click="OnRunToolClick" Classes="stardew parchment" />
+                <Button Content="Đo PageSpeed" Tag="pagespeed" Click="OnRunToolClick" Classes="stardew gold" />
+                <Button Content="Kiểm tra Schema &amp; Meta" Tag="meta" Click="OnRunToolClick" Classes="stardew leaf" />
+                <Button Content="Đẩy IndexNow" Tag="indexnow" Click="OnRunToolClick" Classes="stardew wood" />
+              </StackPanel>
+              <TextBox Text="{Binding ToolResultText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" Height="260" Classes="stardew" Watermark="Kết quả kiểm tra sẽ hiển thị tại đây..." />
+            </StackPanel>
+          </Border>
+
+          <!-- VIEW: Cài đặt & Tài khoản -->
+          <ScrollViewer x:Name="ViewSettings" IsVisible="False">
+            <StackPanel Spacing="12">
+              <Border Classes="card">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="1. Tài khoản Google (Search Console &amp; GA4)" FontSize="14" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" />
+                  <TextBox Text="{Binding GoogleClientIdInput}" Watermark="Google OAuth Client ID (hoặc biến môi trường GOOGLE_CLIENT_ID)" Classes="stardew" />
+                  <TextBox Text="{Binding GoogleClientSecretInput}" PasswordChar="•" Watermark="Google OAuth Client Secret (hoặc biến môi trường GOOGLE_CLIENT_SECRET)" Classes="stardew" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Mở trang đăng nhập Google" Click="OnOpenGoogleAuthClick" Classes="stardew parchment" />
+                  </StackPanel>
+                  <TextBox Text="{Binding GoogleOAuthCodeInput}" Watermark="Dán URL callback (http://localhost:5173/?code=...) hoặc mã Code" Classes="stardew" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Xác nhận cho Search Console" Click="OnAuthGscClick" Classes="stardew gold" />
+                    <Button Content="Xác nhận cho GA4" Click="OnAuthGa4Click" Classes="stardew leaf" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="2. GitHub &amp; Google PageSpeed API Key" FontSize="14" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" />
+                  <TextBox Text="{Binding GitHubTokenInput}" Watermark="GitHub Personal Access Token (ghp_...)" Classes="stardew" />
+                  <TextBox Text="{Binding GoogleApiKeyInput}" Watermark="Google PageSpeed API Key (tùy chọn)" Classes="stardew" />
+                  <Button Content="Lưu cấu hình" Click="OnSaveSettingsClick" Classes="stardew gold" HorizontalAlignment="Left" />
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="3. Thêm Cloudflare API Token" FontSize="14" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" />
+                  <TextBox Text="{Binding CfNameInput}" Watermark="Tên gợi nhớ" Classes="stardew" />
+                  <TextBox Text="{Binding CfTokenInput}" Watermark="Cloudflare API Token" Classes="stardew" />
+                  <Button Content="Thêm &amp; Đồng bộ DNS" Click="OnAddCfClick" Classes="stardew wood" HorizontalAlignment="Left" />
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="4. Bing Webmaster API Key" FontSize="14" FontWeight="Bold" Foreground="{StaticResource InkPrimaryBrush}" />
+                  <TextBox Text="{Binding BingKeyInput}" Watermark="Nhập Bing Webmaster API Key" Classes="stardew" />
+                  <Button Content="Đồng bộ Bing Sites" Click="OnSyncBingClick" Classes="stardew parchment" HorizontalAlignment="Left" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+
+        </Grid>
+      </Border>
+
+    </Grid>
+  </DockPanel>
+</Window>

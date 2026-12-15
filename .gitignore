@@ -1,0 +1,16 @@
+# .NET / Visual Studio / Rider
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+
+# Secrets & Local Data
+.env
+.env.*
+store.json
+*.pfx
+*.key
+
+.agent/

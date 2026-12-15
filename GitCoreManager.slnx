@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="GitCoreManager.App/GitCoreManager.App.csproj" />
+  <Project Path="GitCoreManager.Core/GitCoreManager.Core.csproj" />
+</Solution>
