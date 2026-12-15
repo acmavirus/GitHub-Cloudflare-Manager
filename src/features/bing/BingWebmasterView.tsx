@@ -14,15 +14,16 @@ import {
 import { useAppStore } from '../../lib/useAppStore'
 import { BingCrawlStat, BingQueryStat, BingQuota, BingSite, BingTrafficStat } from '../../types'
 import { bingApi, formatBingDate } from './api'
+import { TrendAreaChart, HorizontalShareList } from '../../components/common/DashboardCharts'
 
-type BingTab = 'queries' | 'traffic' | 'crawl' | 'submit'
+type BingTab = 'dashboard' | 'queries' | 'traffic' | 'crawl' | 'submit'
 
 export const BingWebmasterView: React.FC = () => {
   const { bingApiKey, openSettings, addToast } = useAppStore()
 
   const [sites, setSites] = useState<BingSite[]>([])
   const [selectedSite, setSelectedSite] = useState('')
-  const [activeTab, setActiveTab] = useState<BingTab>('queries')
+  const [activeTab, setActiveTab] = useState<BingTab>('dashboard')
 
   const [loadingSites, setLoadingSites] = useState(false)
   const [loadingData, setLoadingData] = useState(false)
@@ -178,6 +179,7 @@ export const BingWebmasterView: React.FC = () => {
 
           <div className="flex items-center gap-1 bg-[var(--bg-card)] p-0.5 rounded-lg border border-[var(--border-subtle)] text-[11px]">
             {[
+              { id: 'dashboard', label: 'Dashboard' },
               { id: 'queries', label: 'Từ khóa' },
               { id: 'traffic', label: 'Traffic theo ngày' },
               { id: 'crawl', label: 'Crawl Stats' },
@@ -246,6 +248,89 @@ export const BingWebmasterView: React.FC = () => {
                 )
               })}
             </div>
+
+            {activeTab === 'dashboard' && (
+              <div className="space-y-5">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  <TrendAreaChart
+                    title="Xu hướng Traffic Bing"
+                    subtitle="Clicks & Impressions theo ngày"
+                    points={traffic.slice(-60).map((t) => ({
+                      label: formatBingDate(t.Date),
+                      primary: t.Clicks || 0,
+                      secondary: t.Impressions || 0,
+                    }))}
+                    primaryLabel="Clicks"
+                    secondaryLabel="Impressions"
+                    primaryColor="#38bdf8"
+                    secondaryColor="#6366f1"
+                    emptyMessage="Chưa có dữ liệu traffic theo ngày từ Bing."
+                  />
+
+                  <TrendAreaChart
+                    title="Crawl & Index Bing"
+                    subtitle="Số trang được thu thập và lập chỉ mục"
+                    points={crawlStats.slice(-60).map((c) => ({
+                      label: formatBingDate(c.Date),
+                      primary: c.InIndex || 0,
+                      secondary: c.CrawledPages || 0,
+                    }))}
+                    primaryLabel="In Index"
+                    secondaryLabel="Crawled Pages"
+                    primaryColor="#22c55e"
+                    secondaryColor="#eab308"
+                    emptyMessage="Chưa có dữ liệu crawl từ Bing."
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  <div className="lg:col-span-7">
+                    <HorizontalShareList
+                      title="Top Từ khóa trên Bing"
+                      items={queries.slice(0, 8).map((q) => ({
+                        label: q.Query,
+                        value: q.Clicks || 0,
+                        subtext: `${(q.Impressions || 0).toLocaleString()} imp${
+                          q.AvgClickPosition !== undefined ? ` • Avg Pos #${q.AvgClickPosition}` : ''
+                        }`,
+                      }))}
+                      barColor="#38bdf8"
+                      valueSuffix=" clicks"
+                    />
+                  </div>
+
+                  <div className="lg:col-span-5 p-4 rounded-2xl glass-card space-y-3 h-fit">
+                    <h3 className="text-xs font-semibold text-[var(--text-primary)] pb-2 border-b border-[var(--border-subtle)]">
+                      Tình trạng Site & Hạn mức Submit
+                    </h3>
+                    <div className="space-y-2.5 text-xs">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-[var(--text-muted)]">Site đang xem:</span>
+                        <span className="font-mono text-[var(--text-primary)] truncate">{selectedSite || 'N/A'}</span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-[var(--text-muted)]">Trang trong Index (mới nhất):</span>
+                        <span className="font-mono text-emerald-400 font-semibold">
+                          {(crawlStats[crawlStats.length - 1]?.InIndex ?? 0).toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-[var(--text-muted)]">Hạn mức ngày (Daily Quota):</span>
+                        <span className="font-mono text-sky-400 font-semibold">
+                          {quota ? quota.DailyQuota.toLocaleString() : 'N/A'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-[var(--text-muted)]">Hạn mức tháng (Monthly Quota):</span>
+                        <span className="font-mono text-indigo-400 font-semibold">
+                          {quota ? quota.MonthlyQuota.toLocaleString() : 'N/A'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {activeTab === 'queries' && (
               <div className="p-4 rounded-2xl glass-card space-y-2">

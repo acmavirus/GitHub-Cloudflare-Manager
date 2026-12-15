@@ -13,8 +13,18 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { useAppStore } from '../../lib/useAppStore'
-import { gaDataApi, GaOverviewMetrics, GaTopPageRow, GaChannelRow } from './gaApi'
+import {
+  gaDataApi,
+  GaOverviewMetrics,
+  GaTopPageRow,
+  GaChannelRow,
+  GaDailyPoint,
+  GaDimensionMetric,
+} from './gaApi'
 import { loginWithGoogleOAuth } from '../google-auth/oauth'
+import { TrendAreaChart, HorizontalShareList } from '../../components/common/DashboardCharts'
+
+type GaTab = 'dashboard' | 'details'
 
 export const GoogleAnalyticsReport: React.FC = () => {
   const {
@@ -33,10 +43,14 @@ export const GoogleAnalyticsReport: React.FC = () => {
   )
 
   const [selectedPropId, setSelectedPropId] = useState<string>(validProperties[0]?.propertyId || '')
+  const [activeTab, setActiveTab] = useState<GaTab>('dashboard')
   const [days, setDays] = useState<7 | 28 | 90>(28)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [overview, setOverview] = useState<GaOverviewMetrics | null>(null)
+  const [daily, setDaily] = useState<GaDailyPoint[]>([])
+  const [devices, setDevices] = useState<GaDimensionMetric[]>([])
+  const [countries, setCountries] = useState<GaDimensionMetric[]>([])
   const [topPages, setTopPages] = useState<GaTopPageRow[]>([])
   const [channels, setChannels] = useState<GaChannelRow[]>([])
   const [syncingProps, setSyncingProps] = useState(false)
@@ -58,6 +72,9 @@ export const GoogleAnalyticsReport: React.FC = () => {
       const token = await getValidGoogleToken()
       const data = await gaDataApi.fetchDashboard(token, selectedPropId, days)
       setOverview(data.overview)
+      setDaily(data.daily)
+      setDevices(data.devices)
+      setCountries(data.countries)
       setTopPages(data.topPages)
       setChannels(data.channels)
     } catch (err: any) {
@@ -195,6 +212,25 @@ export const GoogleAnalyticsReport: React.FC = () => {
           </select>
 
           <div className="flex items-center gap-1 bg-[var(--bg-card)] p-0.5 rounded-lg border border-[var(--border-subtle)] text-[11px]">
+            {[
+              { id: 'dashboard', label: 'Dashboard' },
+              { id: 'details', label: 'Top Pages & Kênh' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setActiveTab(t.id as GaTab)}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  activeTab === t.id
+                    ? 'bg-sky-500/20 text-sky-400 font-semibold'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 bg-[var(--bg-card)] p-0.5 rounded-lg border border-[var(--border-subtle)] text-[11px]">
             {([7, 28, 90] as const).map((d) => (
               <button
                 key={d}
@@ -274,57 +310,108 @@ export const GoogleAnalyticsReport: React.FC = () => {
               })}
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Top Pages */}
-              <div className="lg:col-span-7 p-4 rounded-2xl glass-card space-y-3">
-                <h3 className="text-xs font-semibold text-[var(--text-primary)] pb-2 border-b border-[var(--border-subtle)]">
-                  Top Pages ({topPages.length})
-                </h3>
-                {topPages.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-[var(--text-muted)]">Chưa có dữ liệu trang.</div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {topPages.map((row) => (
-                      <div
-                        key={row.path}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] text-xs"
-                      >
-                        <span className="font-mono text-[11px] text-[var(--text-primary)] truncate">{row.path}</span>
-                        <div className="flex items-center gap-4 shrink-0 font-mono text-[11px]">
-                          <span className="text-emerald-400">{row.views.toLocaleString()} views</span>
-                          <span className="text-[var(--text-muted)]">{row.users.toLocaleString()} users</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+            {activeTab === 'dashboard' ? (
+              <div className="space-y-5">
+                <TrendAreaChart
+                  title={`Xu hướng truy cập ${days} ngày qua`}
+                  subtitle="Dữ liệu thời gian thực từ Google Analytics Data API v1beta"
+                  points={daily.map((d) => ({
+                    label: d.date,
+                    primary: d.activeUsers,
+                    secondary: d.sessions,
+                  }))}
+                  primaryLabel="Active Users"
+                  secondaryLabel="Sessions"
+                  primaryColor="#38bdf8"
+                  secondaryColor="#6366f1"
+                />
 
-              {/* Traffic Channels */}
-              <div className="lg:col-span-5 p-4 rounded-2xl glass-card space-y-3">
-                <h3 className="text-xs font-semibold text-[var(--text-primary)] pb-2 border-b border-[var(--border-subtle)]">
-                  Kênh truy cập (Channels)
-                </h3>
-                {channels.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-[var(--text-muted)]">Chưa có dữ liệu kênh.</div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {channels.map((c) => (
-                      <div
-                        key={c.channel}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] text-xs"
-                      >
-                        <span className="font-medium text-[var(--text-primary)] truncate">{c.channel}</span>
-                        <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]">
-                          <span className="text-sky-400">{c.sessions.toLocaleString()} sessions</span>
-                          <span className="text-[var(--text-muted)]">{c.users.toLocaleString()} users</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                  <HorizontalShareList
+                    title="Kênh truy cập (Channels)"
+                    items={channels.slice(0, 6).map((c) => ({
+                      label: c.channel,
+                      value: c.sessions,
+                      subtext: `${c.users.toLocaleString()} users`,
+                    }))}
+                    barColor="#38bdf8"
+                    valueSuffix=" sessions"
+                  />
+                  <HorizontalShareList
+                    title="Thiết bị (Devices)"
+                    items={devices.map((d) => ({
+                      label: d.label,
+                      value: d.sessions,
+                      subtext: `${d.users.toLocaleString()} users`,
+                    }))}
+                    barColor="#6366f1"
+                    valueSuffix=" sessions"
+                  />
+                  <HorizontalShareList
+                    title="Quốc gia hàng đầu"
+                    items={countries.map((c) => ({
+                      label: c.label,
+                      value: c.sessions,
+                      subtext: `${c.users.toLocaleString()} users`,
+                    }))}
+                    barColor="#22c55e"
+                    valueSuffix=" sessions"
+                  />
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                {/* Top Pages */}
+                <div className="lg:col-span-7 p-4 rounded-2xl glass-card space-y-3">
+                  <h3 className="text-xs font-semibold text-[var(--text-primary)] pb-2 border-b border-[var(--border-subtle)]">
+                    Top Pages ({topPages.length})
+                  </h3>
+                  {topPages.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-[var(--text-muted)]">Chưa có dữ liệu trang.</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {topPages.map((row) => (
+                        <div
+                          key={row.path}
+                          className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] text-xs"
+                        >
+                          <span className="font-mono text-[11px] text-[var(--text-primary)] truncate">{row.path}</span>
+                          <div className="flex items-center gap-4 shrink-0 font-mono text-[11px]">
+                            <span className="text-emerald-400">{row.views.toLocaleString()} views</span>
+                            <span className="text-[var(--text-muted)]">{row.users.toLocaleString()} users</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Traffic Channels */}
+                <div className="lg:col-span-5 p-4 rounded-2xl glass-card space-y-3">
+                  <h3 className="text-xs font-semibold text-[var(--text-primary)] pb-2 border-b border-[var(--border-subtle)]">
+                    Kênh truy cập (Channels)
+                  </h3>
+                  {channels.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-[var(--text-muted)]">Chưa có dữ liệu kênh.</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {channels.map((c) => (
+                        <div
+                          key={c.channel}
+                          className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] text-xs"
+                        >
+                          <span className="font-medium text-[var(--text-primary)] truncate">{c.channel}</span>
+                          <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]">
+                            <span className="text-sky-400">{c.sessions.toLocaleString()} sessions</span>
+                            <span className="text-[var(--text-muted)]">{c.users.toLocaleString()} users</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         ) : null}
       </div>

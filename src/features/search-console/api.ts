@@ -26,7 +26,8 @@ export const gscApi = {
     token: string,
     siteUrl: string,
     days: 7 | 28 | 90,
-    dimension: 'query' | 'page'
+    dimension: 'query' | 'page' | 'date' | 'device' | 'country',
+    rowLimit = 50
   ): Promise<GscSearchRow[]> => {
     const end = new Date()
     const start = new Date()
@@ -38,7 +39,7 @@ export const gscApi = {
         startDate: formatIsoDate(start),
         endDate: formatIsoDate(end),
         dimensions: [dimension],
-        rowLimit: 50,
+        rowLimit,
       },
       authHeaders(token)
     )
@@ -47,6 +48,23 @@ export const gscApi = {
       throw new Error(data.error?.message || `Lỗi truy vấn Search Analytics (${res.status})`)
     }
     return data.rows || []
+  },
+
+  fetchDashboard: async (token: string, siteUrl: string, days: 7 | 28 | 90) => {
+    const [daily, topQueries, topPages, devices, countries] = await Promise.all([
+      gscApi.querySearchAnalytics(token, siteUrl, days, 'date', 90),
+      gscApi.querySearchAnalytics(token, siteUrl, days, 'query', 8),
+      gscApi.querySearchAnalytics(token, siteUrl, days, 'page', 8),
+      gscApi.querySearchAnalytics(token, siteUrl, days, 'device', 10),
+      gscApi.querySearchAnalytics(token, siteUrl, days, 'country', 8),
+    ])
+    return {
+      daily: [...daily].sort((a, b) => (a.keys[0] || '').localeCompare(b.keys[0] || '')),
+      topQueries,
+      topPages,
+      devices,
+      countries,
+    }
   },
 
   getSitemaps: async (token: string, siteUrl: string): Promise<GscSitemap[]> => {

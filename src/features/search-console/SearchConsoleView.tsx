@@ -18,15 +18,16 @@ import { useAppStore } from '../../lib/useAppStore'
 import { GscSearchRow, GscSite, GscSitemap } from '../../types'
 import { gscApi } from './api'
 import { loginWithGoogleOAuth } from '../google-auth/oauth'
+import { TrendAreaChart, HorizontalShareList } from '../../components/common/DashboardCharts'
 
-type GscTab = 'performance' | 'inspect' | 'sitemaps'
+type GscTab = 'dashboard' | 'performance' | 'inspect' | 'sitemaps'
 
 export const SearchConsoleView: React.FC = () => {
   const { googleAuth, setGoogleAuth, getValidGoogleToken, openSettings, addToast } = useAppStore()
 
   const [sites, setSites] = useState<GscSite[]>([])
   const [selectedSite, setSelectedSite] = useState('')
-  const [activeTab, setActiveTab] = useState<GscTab>('performance')
+  const [activeTab, setActiveTab] = useState<GscTab>('dashboard')
   const [days, setDays] = useState<7 | 28 | 90>(28)
   const [dimension, setDimension] = useState<'query' | 'page'>('query')
 
@@ -35,6 +36,13 @@ export const SearchConsoleView: React.FC = () => {
   const [error, setError] = useState<string | null>(null)
 
   const [rows, setRows] = useState<GscSearchRow[]>([])
+  const [dashData, setDashData] = useState<{
+    daily: GscSearchRow[]
+    topQueries: GscSearchRow[]
+    topPages: GscSearchRow[]
+    devices: GscSearchRow[]
+    countries: GscSearchRow[]
+  } | null>(null)
   const [sitemaps, setSitemaps] = useState<GscSitemap[]>([])
   const [sitemapInput, setSitemapInput] = useState('')
 
@@ -77,7 +85,10 @@ export const SearchConsoleView: React.FC = () => {
     setError(null)
     try {
       const token = await getValidGoogleToken()
-      if (activeTab === 'performance') {
+      if (activeTab === 'dashboard') {
+        const data = await gscApi.fetchDashboard(token, selectedSite, days)
+        setDashData(data)
+      } else if (activeTab === 'performance') {
         const data = await gscApi.querySearchAnalytics(token, selectedSite, days, dimension)
         setRows(data)
       } else if (activeTab === 'sitemaps') {
@@ -95,14 +106,17 @@ export const SearchConsoleView: React.FC = () => {
     loadTabContent()
   }, [loadTabContent])
 
-  const summary = useMemo(() => {
-    if (rows.length === 0) return { clicks: 0, impressions: 0, ctr: 0, position: 0 }
-    const clicks = rows.reduce((s, r) => s + r.clicks, 0)
-    const impressions = rows.reduce((s, r) => s + r.impressions, 0)
+  const computeSummary = (sourceRows: GscSearchRow[]) => {
+    if (sourceRows.length === 0) return { clicks: 0, impressions: 0, ctr: 0, position: 0 }
+    const clicks = sourceRows.reduce((s, r) => s + r.clicks, 0)
+    const impressions = sourceRows.reduce((s, r) => s + r.impressions, 0)
     const ctr = impressions > 0 ? (clicks / impressions) * 100 : 0
-    const position = rows.reduce((s, r) => s + r.position, 0) / rows.length
+    const position = sourceRows.reduce((s, r) => s + r.position, 0) / sourceRows.length
     return { clicks, impressions, ctr, position }
-  }, [rows])
+  }
+
+  const summary = useMemo(() => computeSummary(rows), [rows])
+  const dashSummary = useMemo(() => computeSummary(dashData?.daily || []), [dashData])
 
   const handleInspect = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -217,7 +231,8 @@ export const SearchConsoleView: React.FC = () => {
 
           <div className="flex items-center gap-1 bg-[var(--bg-card)] p-0.5 rounded-lg border border-[var(--border-subtle)] text-[11px]">
             {[
-              { id: 'performance', label: 'Hiệu suất' },
+              { id: 'dashboard', label: 'Dashboard' },
+              { id: 'performance', label: 'Chi tiết' },
               { id: 'inspect', label: 'URL Inspection' },
               { id: 'sitemaps', label: 'Sitemaps' },
             ].map((t) => (
@@ -256,6 +271,101 @@ export const SearchConsoleView: React.FC = () => {
           <div className="py-16 flex flex-col items-center justify-center gap-3 text-center">
             <AlertCircle size={28} className="text-rose-400" />
             <div className="text-xs text-rose-400 max-w-lg">{error}</div>
+          </div>
+        ) : activeTab === 'dashboard' ? (
+          <div className="space-y-5 pb-4">
+            <div className="flex items-center justify-end">
+              <div className="flex items-center gap-1 bg-[var(--bg-card)] p-0.5 rounded-lg border border-[var(--border-subtle)] text-[11px]">
+                {([7, 28, 90] as const).map((d) => (
+                  <button
+                    key={d}
+                    onClick={() => setDays(d)}
+                    className={`px-2.5 py-1 rounded-md ${
+                      days === d ? 'bg-indigo-600/20 text-indigo-400 font-semibold' : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {d} ngày
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                { label: 'Tổng Clicks', val: dashSummary.clicks.toLocaleString(), icon: MousePointerClick, color: 'text-indigo-400' },
+                { label: 'Impressions', val: dashSummary.impressions.toLocaleString(), icon: Eye, color: 'text-sky-400' },
+                { label: 'CTR trung bình', val: `${dashSummary.ctr.toFixed(2)}%`, icon: Percent, color: 'text-emerald-400' },
+                { label: 'Vị trí TB', val: dashSummary.position > 0 ? dashSummary.position.toFixed(1) : 'N/A', icon: Award, color: 'text-amber-400' },
+              ].map((k) => {
+                const Icon = k.icon
+                return (
+                  <div key={k.label} className="p-4 rounded-xl glass-card flex items-center justify-between">
+                    <div>
+                      <div className="text-[11px] text-[var(--text-muted)]">{k.label}</div>
+                      <div className="text-xl font-bold font-mono text-[var(--text-primary)] mt-0.5">{k.val}</div>
+                    </div>
+                    <Icon size={20} className={k.color} />
+                  </div>
+                )
+              })}
+            </div>
+
+            <TrendAreaChart
+              title={`Hiệu suất tìm kiếm ${days} ngày qua`}
+              subtitle="Clicks & Impressions theo ngày từ Google Search Console"
+              points={(dashData?.daily || []).map((d) => ({
+                label: d.keys[0]?.slice(5) || '',
+                primary: d.clicks,
+                secondary: d.impressions,
+              }))}
+              primaryLabel="Clicks"
+              secondaryLabel="Impressions"
+              primaryColor="#6366f1"
+              secondaryColor="#38bdf8"
+            />
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <HorizontalShareList
+                title="Top Từ khóa (Queries)"
+                items={(dashData?.topQueries || []).map((q) => ({
+                  label: q.keys[0] || '',
+                  value: q.clicks,
+                  subtext: `${q.impressions.toLocaleString()} imp • CTR ${(q.ctr * 100).toFixed(1)}% • #${q.position.toFixed(1)}`,
+                }))}
+                barColor="#6366f1"
+                valueSuffix=" clicks"
+              />
+              <HorizontalShareList
+                title="Top Trang (Pages)"
+                items={(dashData?.topPages || []).map((p) => ({
+                  label: p.keys[0] || '',
+                  value: p.clicks,
+                  subtext: `${p.impressions.toLocaleString()} imp • CTR ${(p.ctr * 100).toFixed(1)}% • #${p.position.toFixed(1)}`,
+                }))}
+                barColor="#22c55e"
+                valueSuffix=" clicks"
+              />
+              <HorizontalShareList
+                title="Thiết bị (Devices)"
+                items={(dashData?.devices || []).map((d) => ({
+                  label: d.keys[0] || '',
+                  value: d.clicks,
+                  subtext: `${d.impressions.toLocaleString()} impressions`,
+                }))}
+                barColor="#38bdf8"
+                valueSuffix=" clicks"
+              />
+              <HorizontalShareList
+                title="Quốc gia hàng đầu"
+                items={(dashData?.countries || []).map((c) => ({
+                  label: (c.keys[0] || '').toUpperCase(),
+                  value: c.clicks,
+                  subtext: `${c.impressions.toLocaleString()} impressions`,
+                }))}
+                barColor="#eab308"
+                valueSuffix=" clicks"
+              />
+            </div>
           </div>
         ) : activeTab === 'performance' ? (
           <div className="space-y-4 pb-4">
