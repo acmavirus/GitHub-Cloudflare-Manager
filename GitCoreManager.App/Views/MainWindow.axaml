@@ -114,8 +114,7 @@
                 <ListBox ItemsSource="{Binding GscProperties}"
                          SelectedItem="{Binding SelectedGscProperty}"
                          Background="{StaticResource ParchmentLightBrush}"
-                         BorderBrush="{StaticResource ParchmentBorderBrush}"
-                         BorderThickness="1"
+                         BorderThickness="0"
                          CornerRadius="6">
                   <ListBox.ItemTemplate>
                     <DataTemplate>
@@ -159,6 +158,7 @@
                          IsReadOnly="True"
                          AcceptsReturn="True"
                          TextWrapping="Wrap"
+                         BorderThickness="0"
                          Classes="stardew"
                          Watermark="Danh sách từ khóa (mỗi từ khóa 1 dòng) sẽ hiển thị ở đây sau khi đồng bộ..." />
               </DockPanel>
@@ -173,8 +173,7 @@
                 <ListBox ItemsSource="{Binding GaProperties}"
                          SelectedItem="{Binding SelectedGaProperty}"
                          Background="{StaticResource ParchmentLightBrush}"
-                         BorderBrush="{StaticResource ParchmentBorderBrush}"
-                         BorderThickness="1"
+                         BorderThickness="0"
                          CornerRadius="6">
                   <ListBox.ItemTemplate>
                     <DataTemplate>
