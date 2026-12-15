@@ -1,8 +1,19 @@
 import { type ClassValue, clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import { writeText } from '@tauri-apps/plugin-clipboard-manager'
+import { isTauri } from './http'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
+}
+
+/** Copy text using Tauri clipboard plugin in desktop runtime, with browser fallback. */
+export async function copyToClipboard(text: string): Promise<void> {
+  if (isTauri()) {
+    await writeText(text)
+  } else {
+    await navigator.clipboard.writeText(text)
+  }
 }
 
 export function formatBytes(bytes: number, decimals = 2) {

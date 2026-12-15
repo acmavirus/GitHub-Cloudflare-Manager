@@ -1,12 +1,15 @@
 import React, { useState } from 'react'
-import { BarChart3, Plus, Trash2, Copy, Check, ExternalLink, Activity } from 'lucide-react'
-import { writeText } from '@tauri-apps/plugin-clipboard-manager'
+import { BarChart3, Plus, Trash2, Copy } from 'lucide-react'
 import { useAppStore } from '../../lib/useAppStore'
-import { isTauri } from '../../lib/http'
+import { copyToClipboard } from '../../lib/utils'
 import { GAProperty } from '../../types'
 
-export const GoogleAnalyticsManager: React.FC = () => {
-  const { gaProperties, addGaProperty, removeGaProperty, toggleGaPropertyActive, addToast, showConfirm } =
+interface GoogleAnalyticsProps {
+  embedded?: boolean
+}
+
+export const GoogleAnalyticsManager: React.FC<GoogleAnalyticsProps> = ({ embedded = false }) => {
+  const { gaProperties, addGaProperty, removeGaProperty, addToast, showConfirm } =
     useAppStore()
 
   const [name, setName] = useState('')
@@ -47,11 +50,7 @@ export const GoogleAnalyticsManager: React.FC = () => {
 </script>`
 
     try {
-      if (isTauri()) {
-        await writeText(code)
-      } else {
-        await navigator.clipboard.writeText(code)
-      }
+      await copyToClipboard(code)
       addToast({
         type: 'success',
         title: 'Đã sao chép mã theo dõi',
@@ -76,7 +75,7 @@ export const GoogleAnalyticsManager: React.FC = () => {
   }
 
   return (
-    <div className="flex-1 h-full p-6 overflow-y-auto space-y-6 animate-fade-in select-none">
+    <div className={embedded ? 'space-y-6 animate-fade-in select-none' : 'flex-1 h-full p-6 overflow-y-auto space-y-6 animate-fade-in select-none'}>
       {/* Top Banner */}
       <div className="p-4 rounded-xl glass-card border-l-4 border-sky-500 flex items-center justify-between">
         <div className="space-y-1">

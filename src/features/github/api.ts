@@ -1,5 +1,5 @@
 import { http } from '../../lib/http'
-import { GitHubUser, GitHubRepo } from '../../types'
+import { GitHubUser, GitHubRepo, GitHubCommit } from '../../types'
 
 const getHeaders = (token: string) => ({
   Accept: 'application/vnd.github.v3+json',
@@ -87,19 +87,78 @@ export const githubApi = {
     return true
   },
 
-  getTrending: async (timeframe: 'daily' | 'weekly' | 'monthly', query = '') => {
+  getRepoCommits: async (token: string, owner: string, repo: string, perPage = 30): Promise<GitHubCommit[]> => {
+    const res = await http.get(
+      `https://api.github.com/repos/${owner}/${repo}/commits?per_page=${perPage}`,
+      getHeaders(token)
+    )
+    if (!res.ok) {
+      if (res.status === 409) return [] // Empty repository
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.message || `Không thể tải commits (${res.status})`)
+    }
+    const data: GitHubCommit[] = await res.json()
+    return (Array.isArray(data) ? data : []).map((c) => ({
+      ...c,
+      repository: {
+        name: repo,
+        full_name: `${owner}/${repo}`,
+      },
+    }))
+  },
+
+  getGlobalCommits: async (token: string, repos?: GitHubRepo[]): Promise<GitHubCommit[]> => {
+    const repoList = repos && repos.length > 0 ? repos : await githubApi.getRepos(token)
+    if (repoList.length === 0) return []
+
+    const topRepos = [...repoList]
+      .sort(
+        (a, b) =>
+          new Date(b.pushed_at || b.updated_at).getTime() -
+          new Date(a.pushed_at || a.updated_at).getTime()
+      )
+      .slice(0, 10)
+
+    const results = await Promise.all(
+      topRepos.map((repo) =>
+        githubApi
+          .getRepoCommits(token, repo.owner.login, repo.name, 10)
+          .catch(() => [] as GitHubCommit[])
+      )
+    )
+
+    return results
+      .flat()
+      .sort(
+        (a, b) =>
+          new Date(b.commit.author.date).getTime() - new Date(a.commit.author.date).getTime()
+      )
+      .slice(0, 50)
+  },
+
+  getTrending: async (
+    timeframe: 'daily' | 'weekly' | 'monthly',
+    query = '',
+    token?: string | null
+  ): Promise<GitHubRepo[]> => {
     const now = new Date()
     const days = timeframe === 'daily' ? 1 : timeframe === 'weekly' ? 7 : 30
     now.setDate(now.getDate() - days)
     const dateStr = now.toISOString().split('T')[0]
 
-    const q = query ? `${query} created:>${dateStr}` : `stars:>10 created:>${dateStr}`
+    const trimmedQuery = query.trim()
+    const q = trimmedQuery ? `${trimmedQuery} created:>${dateStr}` : `stars:>10 created:>${dateStr}`
     const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&sort=stars&order=desc&per_page=30`
-    
-    const res = await http.get(url, {
-      Accept: 'application/vnd.github.v3+json',
-    })
-    if (!res.ok) return []
+
+    const headers = token
+      ? getHeaders(token)
+      : { Accept: 'application/vnd.github.v3+json' }
+
+    const res = await http.get(url, headers)
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.message || `Không thể tải GitHub Trending (${res.status})`)
+    }
     const data = await res.json()
     return data.items || []
   },

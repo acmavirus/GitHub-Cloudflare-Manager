@@ -4,13 +4,9 @@ import {
   RotateCw,
   GitFork,
   Star,
-  Eye,
-  GitBranch,
   Copy,
   Trash2,
   Edit2,
-  ExternalLink,
-  Flame,
   Check,
   Loader2,
   CheckSquare,
@@ -18,12 +14,10 @@ import {
   Lock,
   Globe,
 } from 'lucide-react'
-import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { githubApi } from './api'
-import { GitHubRepo, RepoStats } from '../../types'
+import { GitHubRepo } from '../../types'
 import { useAppStore } from '../../lib/useAppStore'
-import { isTauri } from '../../lib/http'
-import { formatDate } from '../../lib/utils'
+import { copyToClipboard, formatDate } from '../../lib/utils'
 
 export const GitHubManager: React.FC = () => {
   const { githubToken, addToast, showConfirm } = useAppStore()
@@ -40,15 +34,6 @@ export const GitHubManager: React.FC = () => {
   // Inline rename state
   const [renamingRepo, setRenamingRepo] = useState<string | null>(null)
   const [newName, setNewName] = useState('')
-
-  // Stats cache
-  const [repoStats, setRepoStats] = useState<Record<number, RepoStats>>({})
-
-  // Trending tab
-  const [showTrending, setShowTrending] = useState(false)
-  const [trendingTimeframe, setTrendingTimeframe] = useState<'daily' | 'weekly' | 'monthly'>('daily')
-  const [trendingRepos, setTrendingRepos] = useState<any[]>([])
-  const [loadingTrending, setLoadingTrending] = useState(false)
 
   const fetchRepos = async () => {
     if (!githubToken) return
@@ -70,25 +55,6 @@ export const GitHubManager: React.FC = () => {
   useEffect(() => {
     fetchRepos()
   }, [githubToken])
-
-  // Load trending when toggled
-  useEffect(() => {
-    if (showTrending) {
-      loadTrending()
-    }
-  }, [showTrending, trendingTimeframe])
-
-  const loadTrending = async () => {
-    setLoadingTrending(true)
-    try {
-      const items = await githubApi.getTrending(trendingTimeframe)
-      setTrendingRepos(items)
-    } catch {
-      // ignore
-    } finally {
-      setLoadingTrending(false)
-    }
-  }
 
   // Filter & Sort
   const filteredRepos = useMemo(() => {
@@ -117,11 +83,7 @@ export const GitHubManager: React.FC = () => {
   const copyCloneCmd = async (cloneUrl: string) => {
     const cmd = `git clone ${cloneUrl}`
     try {
-      if (isTauri()) {
-        await writeText(cmd)
-      } else {
-        await navigator.clipboard.writeText(cmd)
-      }
+      await copyToClipboard(cmd)
       addToast({
         type: 'success',
         title: 'Đã sao chép',
@@ -269,18 +231,6 @@ export const GitHubManager: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setShowTrending(!showTrending)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-all ${
-              showTrending
-                ? 'bg-amber-500/15 border-amber-500/30 text-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.15)]'
-                : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Flame size={14} />
-            <span>Trending Repos</span>
-          </button>
-
-          <button
             onClick={fetchRepos}
             disabled={loading}
             title="Làm mới danh sách"
@@ -317,62 +267,7 @@ export const GitHubManager: React.FC = () => {
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-y-auto mt-4 space-y-2 pr-1">
-        {showTrending ? (
-          /* Trending Explore View */
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                <Flame size={14} className="text-amber-400" />
-                <span>GitHub Trending Repositories</span>
-              </h2>
-              <div className="flex items-center gap-1 bg-[var(--bg-card)] p-0.5 rounded-lg border border-[var(--border-subtle)] text-[11px]">
-                {(['daily', 'weekly', 'monthly'] as const).map((tf) => (
-                  <button
-                    key={tf}
-                    onClick={() => setTrendingTimeframe(tf)}
-                    className={`px-2 py-0.5 rounded capitalize ${
-                      trendingTimeframe === tf ? 'bg-amber-500/20 text-amber-400 font-semibold' : 'text-[var(--text-muted)]'
-                    }`}
-                  >
-                    {tf}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {loadingTrending ? (
-              <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
-                <Loader2 size={20} className="animate-spin text-amber-400" />
-                <span>Đang tải danh sách trending...</span>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {trendingRepos.map((item) => (
-                  <div key={item.id} className="p-3.5 rounded-xl glass-card space-y-2">
-                    <div className="flex items-center justify-between">
-                      <a
-                        href={item.html_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs font-semibold text-indigo-400 hover:underline flex items-center gap-1"
-                      >
-                        <span>{item.full_name}</span>
-                        <ExternalLink size={11} />
-                      </a>
-                      <div className="flex items-center gap-1 text-[11px] text-amber-400 font-mono">
-                        <Star size={11} />
-                        <span>{item.stargazers_count}</span>
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2">
-                      {item.description || 'Không có mô tả'}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : loading ? (
+        {loading ? (
           <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
             <Loader2 size={24} className="animate-spin text-indigo-400" />
             <span>Đang tải danh sách repositories từ GitHub...</span>

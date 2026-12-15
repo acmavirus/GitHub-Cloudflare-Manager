@@ -9,21 +9,25 @@ export const Header: React.FC = () => {
   const getViewTitle = () => {
     switch (activeView) {
       case 'github':
-        return { title: 'GitHub Repository Manager', desc: 'Quản lý repositories, metrics và commit' }
+        return { title: 'GitHub Repository', desc: 'Quản lý danh sách repositories cá nhân và tổ chức' }
+      case 'github-trending':
+        return { title: 'GitHub Trending', desc: 'Khám phá repositories nổi bật theo ngày, tuần, tháng' }
+      case 'github-commits':
+        return { title: 'GitHub Commits', desc: 'Theo dõi lịch sử commit gần đây trên các repositories' }
       case 'cf-domains':
         return { title: 'Cloudflare Domains & DNS', desc: 'Quản lý zones, DNS records và Bulk IP replacement' }
-      case 'cf-accounts':
-        return { title: 'Cloudflare Accounts', desc: 'Quản lý danh sách API Keys kết nối Cloudflare' }
-      case 'ga-manager':
-        return { title: 'Google Analytics 4', desc: 'Đồng bộ và quản lý properties GA4' }
-      case 'indexnow':
-        return { title: 'IndexNow Submitter', desc: 'Submit URL siêu tốc tới công cụ tìm kiếm' }
-      case 'auditor':
-        return { title: 'Domain Auditor', desc: 'Kiểm tra trạng thái URL, mã phản hồi và Sitemap' }
-      case 'kanban':
-        return { title: 'Kanban Tasks', desc: 'Bảng theo dõi tiến độ công việc gắn với Repos' }
+      case 'cf-edge':
+        return { title: 'Cache & SSL / Edge', desc: 'Purge Cache hàng loạt, cấu hình SSL/TLS, HTTPS và chế độ bảo vệ Edge' }
+      case 'domain-lookup':
+        return { title: 'DNS & WHOIS Lookup', desc: 'Tra cứu DNS thực tế (DoH), kiểm tra hạn tên miền (RDAP) và Email SPF/DMARC' }
+      case 'ga-report':
+        return { title: 'Google Analytics 4', desc: 'Báo cáo Active Users, Sessions, Page Views & Channels từ GA4 Data API' }
+      case 'gsc':
+        return { title: 'Google Search Console', desc: 'Theo dõi Clicks, Impressions, CTR, kiểm tra Index URL & Sitemaps' }
+      case 'bing':
+        return { title: 'Bing Webmaster Tools', desc: 'Thống kê từ khóa, traffic, crawl stats và submit URL trực tiếp lên Bing' }
       case 'settings':
-        return { title: 'System Settings', desc: 'Cấu hình hệ thống và dữ liệu lưu trữ' }
+        return { title: 'System Settings', desc: 'Cấu hình tập trung: Giao diện, GitHub, Cloudflare, Google API & Bing' }
       default:
         return { title: 'GITCORE Hub', desc: 'DevOps & Site Operations Dashboard' }
     }

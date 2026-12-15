@@ -1,14 +1,15 @@
 import { create } from 'zustand'
 import {
   ActiveView,
+  SettingsTab,
   GitHubUser,
   CloudflareAccount,
   GAProperty,
-  KanbanTask,
-  IndexNowHistoryItem,
+  GoogleAuthConfig,
   Toast,
 } from '../types'
 import { appStorage } from './store'
+import { http } from './http'
 
 interface ConfirmDialogState {
   isOpen: boolean
@@ -27,6 +28,9 @@ interface AppState {
   toggleTheme: () => void
   activeView: ActiveView
   setActiveView: (view: ActiveView) => void
+  settingsTab: SettingsTab
+  setSettingsTab: (tab: SettingsTab) => void
+  openSettings: (tab?: SettingsTab) => void
 
   // GitHub Credentials & State
   githubToken: string | null
@@ -40,27 +44,19 @@ interface AppState {
   addCfAccount: (account: CloudflareAccount) => void
   removeCfAccount: (id: string) => void
 
-  // Google Analytics
+  // Google Analytics & Google OAuth
   gaProperties: GAProperty[]
   setGaProperties: (props: GAProperty[]) => void
   addGaProperty: (prop: GAProperty) => void
   removeGaProperty: (id: string) => void
   toggleGaPropertyActive: (id: string) => void
+  googleAuth: GoogleAuthConfig | null
+  setGoogleAuth: (auth: GoogleAuthConfig | null) => void
+  getValidGoogleToken: () => Promise<string>
 
-  // IndexNow
-  indexnowKeys: Record<string, string> // domain -> key
-  setIndexnowKeys: (keys: Record<string, string>) => void
-  setDomainKey: (domain: string, key: string) => void
-  indexnowHistory: IndexNowHistoryItem[]
-  addIndexnowHistory: (item: IndexNowHistoryItem) => void
-  clearIndexnowHistory: () => void
-
-  // Kanban
-  kanbanTasks: KanbanTask[]
-  setKanbanTasks: (tasks: KanbanTask[]) => void
-  addKanbanTask: (task: KanbanTask) => void
-  updateKanbanTask: (id: string, updates: Partial<KanbanTask>) => void
-  deleteKanbanTask: (id: string) => void
+  // Bing Webmaster
+  bingApiKey: string | null
+  setBingApiKey: (key: string | null) => void
 
   // Toasts
   toasts: Toast[]
@@ -91,6 +87,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   activeView: 'github',
   setActiveView: (activeView) => set({ activeView }),
+  settingsTab: 'general',
+  setSettingsTab: (settingsTab) => set({ settingsTab }),
+  openSettings: (tab = 'general') => set({ activeView: 'settings', settingsTab: tab }),
 
   // GitHub
   githubToken: null,
@@ -142,47 +141,63 @@ export const useAppStore = create<AppState>((set, get) => ({
     }))
     get().setGaProperties(next)
   },
+  googleAuth: null,
+  setGoogleAuth: (googleAuth) => {
+    set({ googleAuth })
+    if (googleAuth) {
+      appStorage.set('google_auth', googleAuth)
+    } else {
+      appStorage.remove('google_auth')
+    }
+  },
+  getValidGoogleToken: async () => {
+    const auth = get().googleAuth
+    if (!auth) {
+      throw new Error('Chưa cấu hình Google OAuth / Access Token trong Settings → SEO & GA4.')
+    }
 
-  // IndexNow
-  indexnowKeys: {},
-  setIndexnowKeys: (keys) => {
-    set({ indexnowKeys: keys })
-    appStorage.set('indexnow_keys', keys)
-  },
-  setDomainKey: (domain, key) => {
-    const next = { ...get().indexnowKeys, [domain.toLowerCase()]: key.trim() }
-    get().setIndexnowKeys(next)
-  },
-  indexnowHistory: [],
-  addIndexnowHistory: (item) => {
-    const next = [item, ...get().indexnowHistory].slice(0, 50)
-    set({ indexnowHistory: next })
-    appStorage.set('indexnow_history', next)
-  },
-  clearIndexnowHistory: () => {
-    set({ indexnowHistory: [] })
-    appStorage.remove('indexnow_history')
+    const isExpired = auth.expiresAt ? Date.now() > auth.expiresAt - 60_000 : false
+    if (!isExpired && auth.accessToken) {
+      return auth.accessToken
+    }
+
+    if (auth.refreshToken && auth.clientId && auth.clientSecret) {
+      const params = new URLSearchParams({
+        client_id: auth.clientId,
+        client_secret: auth.clientSecret,
+        refresh_token: auth.refreshToken,
+        grant_type: 'refresh_token',
+      })
+      const res = await http.post('https://oauth2.googleapis.com/token', params.toString(), {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.access_token) {
+        throw new Error(data.error_description || 'Không thể làm mới Google Access Token.')
+      }
+      const updated: GoogleAuthConfig = {
+        ...auth,
+        accessToken: data.access_token,
+        expiresAt: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+      }
+      get().setGoogleAuth(updated)
+      return updated.accessToken
+    }
+
+    if (auth.accessToken) return auth.accessToken
+    throw new Error('Google Access Token đã hết hạn. Vui lòng cập nhật lại trong Settings → SEO & GA4.')
   },
 
-  // Kanban
-  kanbanTasks: [],
-  setKanbanTasks: (kanbanTasks) => {
-    set({ kanbanTasks })
-    appStorage.set('kanban_tasks', kanbanTasks)
-  },
-  addKanbanTask: (task) => {
-    const next = [...get().kanbanTasks, task]
-    get().setKanbanTasks(next)
-  },
-  updateKanbanTask: (id, updates) => {
-    const next = get().kanbanTasks.map((t) =>
-      t.id === id ? { ...t, ...updates, updatedAt: new Date().toISOString() } : t
-    )
-    get().setKanbanTasks(next)
-  },
-  deleteKanbanTask: (id) => {
-    const next = get().kanbanTasks.filter((t) => t.id !== id)
-    get().setKanbanTasks(next)
+  // Bing Webmaster
+  bingApiKey: null,
+  setBingApiKey: (bingApiKey) => {
+    const clean = bingApiKey?.trim() || null
+    set({ bingApiKey: clean })
+    if (clean) {
+      appStorage.set('bing_api_key', clean)
+    } else {
+      appStorage.remove('bing_api_key')
+    }
   },
 
   // Toasts
@@ -223,18 +238,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       const token = await appStorage.get<string | null>('github_token', null)
       const cfAccounts = await appStorage.get<CloudflareAccount[]>('cf_accounts', [])
       const gaProperties = await appStorage.get<GAProperty[]>('ga_properties', [])
-      const indexnowKeys = await appStorage.get<Record<string, string>>('indexnow_keys', {})
-      const indexnowHistory = await appStorage.get<IndexNowHistoryItem[]>('indexnow_history', [])
-      const kanbanTasks = await appStorage.get<KanbanTask[]>('kanban_tasks', [])
+      const googleAuth = await appStorage.get<GoogleAuthConfig | null>('google_auth', null)
+      const bingApiKey = await appStorage.get<string | null>('bing_api_key', null)
 
       set({
         theme,
         githubToken: token,
         cfAccounts,
         gaProperties,
-        indexnowKeys,
-        indexnowHistory,
-        kanbanTasks,
+        googleAuth,
+        bingApiKey,
         isInitialized: true,
       })
     } catch (e) {

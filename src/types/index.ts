@@ -1,13 +1,17 @@
 // Navigation views
-export type ActiveView = 
+export type ActiveView =
   | 'github'
+  | 'github-trending'
+  | 'github-commits'
   | 'cf-domains'
-  | 'cf-accounts'
-  | 'ga-manager'
-  | 'indexnow'
-  | 'auditor'
-  | 'kanban'
+  | 'cf-edge'
+  | 'domain-lookup'
+  | 'ga-report'
+  | 'gsc'
+  | 'bing'
   | 'settings'
+
+export type SettingsTab = 'general' | 'github' | 'cloudflare' | 'seo'
 
 // GitHub Types
 export interface GitHubUser {
@@ -70,10 +74,16 @@ export interface GitHubCommit {
   commit: {
     author: {
       name: string
+      email?: string
       date: string
     }
     message: string
   }
+  author?: {
+    login: string
+    avatar_url: string
+    html_url: string
+  } | null
   html_url: string
   repository?: {
     name: string
@@ -117,6 +127,95 @@ export interface CloudflareDnsRecord {
   tags?: string[]
 }
 
+export interface CloudflareZoneSetting {
+  id: string
+  value: string | number | boolean
+  editable: boolean
+  modified_on?: string
+}
+
+// DNS & RDAP Lookup Types
+export interface DnsAnswer {
+  name: string
+  type: number
+  typeName: string
+  TTL: number
+  data: string
+}
+
+export interface RdapDomainInfo {
+  ldhName: string
+  status: string[]
+  registrar: string | null
+  registeredAt: string | null
+  expiresAt: string | null
+  updatedAt: string | null
+  nameservers: string[]
+}
+
+// Google OAuth & Search Console Types
+export interface GoogleAuthConfig {
+  accessToken: string
+  clientId?: string
+  clientSecret?: string
+  refreshToken?: string
+  expiresAt?: number // epoch ms
+}
+
+export interface GscSite {
+  siteUrl: string
+  permissionLevel: string
+}
+
+export interface GscSearchRow {
+  keys: string[]
+  clicks: number
+  impressions: number
+  ctr: number
+  position: number
+}
+
+export interface GscSitemap {
+  path: string
+  lastSubmitted?: string
+  isPending?: boolean
+  isSitemapsIndex?: boolean
+  warnings?: string
+  errors?: string
+}
+
+// Bing Webmaster Types
+export interface BingSite {
+  Url: string
+  IsVerified: boolean
+}
+
+export interface BingQueryStat {
+  Query: string
+  Clicks: number
+  Impressions: number
+  AvgClickPosition?: number
+  AvgImpressionPosition?: number
+}
+
+export interface BingTrafficStat {
+  Date: string
+  Clicks: number
+  Impressions: number
+}
+
+export interface BingCrawlStat {
+  Date: string
+  CrawledPages: number
+  CrawlErrors: number
+  InIndex: number
+}
+
+export interface BingQuota {
+  DailyQuota: number
+  MonthlyQuota: number
+}
+
 // Google Analytics Types
 export interface GAProperty {
   id: string
@@ -124,44 +223,6 @@ export interface GAProperty {
   propertyId: string
   measurementId: string
   active: boolean
-}
-
-// IndexNow Types
-export interface IndexNowHistoryItem {
-  id: string
-  domain: string
-  key: string
-  urls: string[]
-  timestamp: string
-  status: 'success' | 'failed'
-  mode: 'batch' | 'individual'
-  responseCode?: number
-  message?: string
-}
-
-// Domain Auditor Types
-export interface AuditResult {
-  url: string
-  status: number
-  time: number // ms
-  size: number // bytes
-  title: string
-  error?: string
-}
-
-// Kanban Types
-export type KanbanStatus = 'todo' | 'in_progress' | 'review' | 'done'
-export type KanbanPriority = 'low' | 'medium' | 'high'
-
-export interface KanbanTask {
-  id: string
-  title: string
-  description?: string
-  status: KanbanStatus
-  priority: KanbanPriority
-  repo?: string
-  createdAt: string
-  updatedAt: string
 }
 
 // Toast Notification

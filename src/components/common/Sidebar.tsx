@@ -1,12 +1,14 @@
 import React from 'react'
 import {
   FolderGit2,
+  Flame,
+  GitCommitHorizontal,
   Globe2,
-  KeyRound,
+  Shield,
+  Radar,
   BarChart3,
-  Send,
-  SearchCode,
-  KanbanSquare,
+  Search,
+  Compass,
   Settings,
 } from 'lucide-react'
 import { useAppStore } from '../../lib/useAppStore'
@@ -19,51 +21,84 @@ interface NavItem {
   badge?: number | string
 }
 
-export const Sidebar: React.FC = () => {
-  const { activeView, setActiveView, cfAccounts, kanbanTasks } = useAppStore()
+interface NavGroup {
+  title: string
+  items: NavItem[]
+}
 
-  const navItems: NavItem[] = [
+export const Sidebar: React.FC = () => {
+  const { activeView, setActiveView } = useAppStore()
+
+  const navGroups: NavGroup[] = [
     {
-      id: 'github',
-      label: 'GitHub Repos',
-      icon: FolderGit2,
+      title: 'GitHub',
+      items: [
+        {
+          id: 'github',
+          label: 'Repository',
+          icon: FolderGit2,
+        },
+        {
+          id: 'github-trending',
+          label: 'Trending',
+          icon: Flame,
+        },
+        {
+          id: 'github-commits',
+          label: 'Commit',
+          icon: GitCommitHorizontal,
+        },
+      ],
     },
     {
-      id: 'cf-domains',
-      label: 'Cloudflare Domains',
-      icon: Globe2,
+      title: 'Domain Manager',
+      items: [
+        {
+          id: 'cf-domains',
+          label: 'Cloudflare Domains',
+          icon: Globe2,
+        },
+        {
+          id: 'cf-edge',
+          label: 'Cache & SSL / Edge',
+          icon: Shield,
+        },
+        {
+          id: 'domain-lookup',
+          label: 'DNS & WHOIS Lookup',
+          icon: Radar,
+        },
+      ],
     },
     {
-      id: 'cf-accounts',
-      label: 'Cloudflare Accounts',
-      icon: KeyRound,
-      badge: cfAccounts.length > 0 ? cfAccounts.length : undefined,
+      title: 'SEO Audit',
+      items: [
+        {
+          id: 'ga-report',
+          label: 'Google Analytics 4',
+          icon: BarChart3,
+        },
+        {
+          id: 'gsc',
+          label: 'Search Console',
+          icon: Search,
+        },
+        {
+          id: 'bing',
+          label: 'Bing Webmaster',
+          icon: Compass,
+        },
+      ],
     },
     {
-      id: 'ga-manager',
-      label: 'Google Analytics 4',
-      icon: BarChart3,
-    },
-    {
-      id: 'indexnow',
-      label: 'IndexNow Submitter',
-      icon: Send,
-    },
-    {
-      id: 'auditor',
-      label: 'Domain Auditor',
-      icon: SearchCode,
-    },
-    {
-      id: 'kanban',
-      label: 'Kanban Tasks',
-      icon: KanbanSquare,
-      badge: kanbanTasks.length > 0 ? kanbanTasks.length : undefined,
-    },
-    {
-      id: 'settings',
-      label: 'Settings',
-      icon: Settings,
+      title: 'System',
+      items: [
+        {
+          id: 'settings',
+          label: 'Settings',
+          icon: Settings,
+        },
+      ],
     },
   ]
 
@@ -85,38 +120,42 @@ export const Sidebar: React.FC = () => {
       </div>
 
       {/* Navigation List */}
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-        <div className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase px-3 py-2">
-          Management
-        </div>
+      <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
+        {navGroups.map((group) => (
+          <div key={group.title} className="space-y-1">
+            <div className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase px-3 py-1.5">
+              {group.title}
+            </div>
 
-        {navItems.map((item) => {
-          const Icon = item.icon
-          const isActive = activeView === item.id
+            {group.items.map((item) => {
+              const Icon = item.icon
+              const isActive = activeView === item.id
 
-          return (
-            <button
-              key={item.id}
-              onClick={() => setActiveView(item.id)}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-all ${
-                isActive
-                  ? 'bg-indigo-600/15 text-indigo-400 border border-indigo-500/30 shadow-[0_0_12px_rgba(99,102,241,0.15)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] border border-transparent'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Icon size={16} className={isActive ? 'text-indigo-400' : 'text-[var(--text-muted)]'} />
-                <span>{item.label}</span>
-              </div>
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveView(item.id)}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-all ${
+                    isActive
+                      ? 'bg-indigo-600/15 text-indigo-400 border border-indigo-500/30 shadow-[0_0_12px_rgba(99,102,241,0.15)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] border border-transparent'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Icon size={16} className={`shrink-0 ${isActive ? 'text-indigo-400' : 'text-[var(--text-muted)]'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </div>
 
-              {item.badge !== undefined && (
-                <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-[var(--bg-elevated)] text-[var(--text-muted)] font-mono border border-[var(--border-subtle)]">
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          )
-        })}
+                  {item.badge !== undefined && (
+                    <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-[var(--bg-elevated)] text-[var(--text-muted)] font-mono border border-[var(--border-subtle)] shrink-0">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        ))}
       </nav>
 
       {/* Footer Info */}

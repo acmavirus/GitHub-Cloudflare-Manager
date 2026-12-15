@@ -9,12 +9,14 @@ import { ConfirmModal } from './components/common/ConfirmModal'
 // Features
 import { GitHubAuth } from './features/github/GitHubAuth'
 import { GitHubManager } from './features/github/GitHubManager'
+import { GitHubTrending } from './features/github/GitHubTrending'
+import { GitHubCommits } from './features/github/GitHubCommits'
 import { CloudflareDomains } from './features/cloudflare/CloudflareDomains'
-import { CloudflareAccounts } from './features/cloudflare/CloudflareAccounts'
-import { GoogleAnalyticsManager } from './features/analytics/GoogleAnalytics'
-import { IndexNowSubmitter } from './features/indexnow/IndexNowSubmitter'
-import { DomainAuditor } from './features/auditor/DomainAuditor'
-import { KanbanBoard } from './features/kanban/KanbanBoard'
+import { CloudflareEdge } from './features/cloudflare/CloudflareEdge'
+import { DomainLookup } from './features/domain-lookup/DomainLookup'
+import { GoogleAnalyticsReport } from './features/analytics/GoogleAnalyticsReport'
+import { SearchConsoleView } from './features/search-console/SearchConsoleView'
+import { BingWebmasterView } from './features/bing/BingWebmasterView'
 import { SettingsView } from './features/settings/SettingsView'
 
 const queryClient = new QueryClient({
@@ -48,18 +50,22 @@ export const AppContent: React.FC = () => {
     switch (activeView) {
       case 'github':
         return githubToken ? <GitHubManager /> : <GitHubAuth />
+      case 'github-trending':
+        return <GitHubTrending />
+      case 'github-commits':
+        return githubToken ? <GitHubCommits /> : <GitHubAuth />
       case 'cf-domains':
         return <CloudflareDomains />
-      case 'cf-accounts':
-        return <CloudflareAccounts />
-      case 'ga-manager':
-        return <GoogleAnalyticsManager />
-      case 'indexnow':
-        return <IndexNowSubmitter />
-      case 'auditor':
-        return <DomainAuditor />
-      case 'kanban':
-        return <KanbanBoard />
+      case 'cf-edge':
+        return <CloudflareEdge />
+      case 'domain-lookup':
+        return <DomainLookup />
+      case 'ga-report':
+        return <GoogleAnalyticsReport />
+      case 'gsc':
+        return <SearchConsoleView />
+      case 'bing':
+        return <BingWebmasterView />
       case 'settings':
         return <SettingsView />
       default:

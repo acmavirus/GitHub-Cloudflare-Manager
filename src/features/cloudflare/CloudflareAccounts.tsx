@@ -4,7 +4,11 @@ import { useAppStore } from '../../lib/useAppStore'
 import { cfApi } from './api'
 import { CloudflareAccount } from '../../types'
 
-export const CloudflareAccounts: React.FC = () => {
+interface CloudflareAccountsProps {
+  embedded?: boolean
+}
+
+export const CloudflareAccounts: React.FC<CloudflareAccountsProps> = ({ embedded = false }) => {
   const { cfAccounts, addCfAccount, removeCfAccount, addToast, showConfirm } = useAppStore()
 
   const [name, setName] = useState('')
@@ -63,7 +67,7 @@ export const CloudflareAccounts: React.FC = () => {
   }
 
   return (
-    <div className="flex-1 h-full p-6 overflow-y-auto space-y-6 animate-fade-in select-none">
+    <div className={embedded ? 'space-y-6 animate-fade-in select-none' : 'flex-1 h-full p-6 overflow-y-auto space-y-6 animate-fade-in select-none'}>
       {/* Top Banner */}
       <div className="p-4 rounded-xl glass-card border-l-4 border-orange-500 flex items-center justify-between">
         <div className="space-y-1">

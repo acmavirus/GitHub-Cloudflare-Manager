@@ -19,7 +19,7 @@ import { cfApi } from './api'
 import { CloudflareZone, CloudflareDnsRecord, CloudflareAccount } from '../../types'
 
 export const CloudflareDomains: React.FC = () => {
-  const { cfAccounts, addToast, showConfirm } = useAppStore()
+  const { cfAccounts, addToast, showConfirm, openSettings } = useAppStore()
 
   const [zones, setZones] = useState<CloudflareZone[]>([])
   const [loadingZones, setLoadingZones] = useState(false)
@@ -267,8 +267,20 @@ export const CloudflareDomains: React.FC = () => {
                 <span>Đang tải danh sách zones...</span>
               </div>
             ) : filteredZones.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[var(--text-muted)]">
-                Chưa có domain nào hoặc không tìm thấy domain phù hợp.
+              <div className="py-12 text-center text-xs text-[var(--text-muted)] space-y-3">
+                <div>
+                  {cfAccounts.length === 0
+                    ? 'Chưa có tài khoản Cloudflare nào được cấu hình.'
+                    : 'Không tìm thấy domain phù hợp.'}
+                </div>
+                {cfAccounts.length === 0 && (
+                  <button
+                    onClick={() => openSettings('cloudflare')}
+                    className="px-3 py-1.5 rounded-lg bg-orange-600/15 border border-orange-500/30 text-orange-400 hover:bg-orange-600/25 text-xs font-medium transition-colors"
+                  >
+                    Mở Settings → Cloudflare để thêm tài khoản
+                  </button>
+                )}
               </div>
             ) : (
               filteredZones.map((z) => {
