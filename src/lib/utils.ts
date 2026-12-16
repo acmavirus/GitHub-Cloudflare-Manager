@@ -1,6 +1,7 @@
 import { type ClassValue, clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { isTauri } from './http'
 
 export function cn(...inputs: ClassValue[]) {
@@ -14,6 +15,29 @@ export async function copyToClipboard(text: string): Promise<void> {
   } else {
     await navigator.clipboard.writeText(text)
   }
+}
+
+/** Open an external HTTP/HTTPS link using Tauri opener plugin with browser fallback. */
+export async function openExternalUrl(url: string): Promise<void> {
+  try {
+    if (isTauri()) {
+      await openUrl(url)
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    }
+  } catch {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+}
+
+/** Extract a clean domain name if the given string resembles a host/domain. */
+export function extractDomainCandidate(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^sc-domain:/i, '').replace(/^https?:\/\//i, '').split('/')[0].split(':')[0]
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(cleaned)) {
+    return cleaned.toLowerCase()
+  }
+  const match = raw.match(/\b([a-z0-9-]+(?:\.[a-z0-9-]+)+)\b/i)
+  return match ? match[1].toLowerCase() : null
 }
 
 export function formatBytes(bytes: number, decimals = 2) {

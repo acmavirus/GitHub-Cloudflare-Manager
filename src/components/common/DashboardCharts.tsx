@@ -1,4 +1,172 @@
 import React, { useId, useState } from 'react'
+import { Copy, Download, ExternalLink, Search } from 'lucide-react'
+import { openExternalUrl } from '../../lib/utils'
+
+/** Compute growth % comparing the second half of a daily series against the first half. */
+export function computeGrowthPct(values: number[]): number | null {
+  if (values.length < 4) return null
+  const mid = Math.floor(values.length / 2)
+  const firstHalf = values.slice(0, mid).reduce((s, v) => s + v, 0)
+  const secondHalf = values.slice(mid).reduce((s, v) => s + v, 0)
+  if (firstHalf === 0) return secondHalf > 0 ? 100 : null
+  return ((secondHalf - firstHalf) / firstHalf) * 100
+}
+
+/** Trigger a plain-text file download in the browser/WebView. */
+export function downloadTxtFile(filename: string, lines: string[]) {
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
+interface MiniSparklineProps {
+  values: number[]
+  color?: string
+}
+
+/** Compact inline SVG sparkline for domain/property cards. */
+export const MiniSparkline: React.FC<MiniSparklineProps> = ({ values, color = '#10b981' }) => {
+  const rawId = useId()
+  const gradId = `spark-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+
+  if (values.length < 2) {
+    return <div className="w-20 h-6 rounded bg-[var(--bg-base)]/40 border border-[var(--border-subtle)]/50" />
+  }
+
+  const w = 80
+  const h = 24
+  const pad = 2
+  const max = Math.max(1, ...values)
+  const min = Math.min(0, ...values)
+  const span = Math.max(1, max - min)
+
+  const coords = values.map((v, i) => {
+    const x = pad + (i / (values.length - 1)) * (w - pad * 2)
+    const y = pad + (h - pad * 2) - ((v - min) / span) * (h - pad * 2)
+    return { x, y }
+  })
+
+  const line = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ')
+  const area = `${line} L ${coords[coords.length - 1].x.toFixed(1)} ${(h - pad).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(h - pad).toFixed(1)} Z`
+
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-20 h-6 shrink-0 overflow-visible">
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.32" />
+          <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${gradId})`} />
+      <path d={line} fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+interface DataActionToolbarProps {
+  totalCount: number
+  unitLabel: string
+  searchValue: string
+  onSearchChange: (val: string) => void
+  searchPlaceholder: string
+  copyLabel?: string
+  onCopyAll?: () => void
+  onDownloadTxt?: () => void
+  websiteUrl?: string | null
+  siteDomain?: string | null
+}
+
+/** Shared summary + quick links + copy + TXT export + search filter toolbar for detail tabs. */
+export const DataActionToolbar: React.FC<DataActionToolbarProps> = ({
+  totalCount,
+  unitLabel,
+  searchValue,
+  onSearchChange,
+  searchPlaceholder,
+  copyLabel = 'Sao chép',
+  onCopyAll,
+  onDownloadTxt,
+  websiteUrl,
+  siteDomain,
+}) => {
+  const googleSiteUrl = siteDomain
+    ? `https://www.google.com/search?q=${encodeURIComponent(`site:${siteDomain}`)}`
+    : null
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)]">
+        <div className="text-xs text-[var(--text-secondary)]">
+          Tổng cộng: <span className="font-bold font-mono text-[var(--text-primary)]">{totalCount.toLocaleString()}</span>{' '}
+          {unitLabel}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {websiteUrl && (
+            <button
+              type="button"
+              onClick={() => openExternalUrl(websiteUrl)}
+              title={websiteUrl}
+              className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors"
+            >
+              <ExternalLink size={12} />
+              <span>Mở website</span>
+            </button>
+          )}
+          {googleSiteUrl && (
+            <button
+              type="button"
+              onClick={() => openExternalUrl(googleSiteUrl)}
+              title={`Tìm trên Google: site:${siteDomain}`}
+              className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-medium text-indigo-400 flex items-center gap-1.5 transition-colors"
+            >
+              <Search size={12} />
+              <span>Check SEO</span>
+            </button>
+          )}
+          {onCopyAll && (
+            <button
+              type="button"
+              onClick={onCopyAll}
+              disabled={totalCount === 0}
+              className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-elevated)] disabled:opacity-40 border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors"
+            >
+              <Copy size={12} />
+              <span>{copyLabel}</span>
+            </button>
+          )}
+          {onDownloadTxt && (
+            <button
+              type="button"
+              onClick={onDownloadTxt}
+              disabled={totalCount === 0}
+              className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-elevated)] disabled:opacity-40 border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors"
+            >
+              <Download size={12} />
+              <span>Lưu file TXT</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="relative">
+        <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+        <input
+          type="text"
+          value={searchValue}
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder={searchPlaceholder}
+          className="w-full pl-9 pr-3 py-2 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] focus:border-indigo-500 text-xs text-[var(--text-primary)] outline-none transition-colors"
+        />
+      </div>
+    </div>
+  )
+}
 
 export interface TrendPoint {
   label: string

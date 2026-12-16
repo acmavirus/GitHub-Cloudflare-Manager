@@ -107,7 +107,7 @@ export const gaDataApi = {
         dimensions: [{ name: 'pagePath' }],
         metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }],
         orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }],
-        limit: 15,
+        limit: 100,
       }),
       runGaReport(token, propertyId, {
         dateRanges,

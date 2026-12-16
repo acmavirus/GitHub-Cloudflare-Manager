@@ -53,10 +53,10 @@ export const gscApi = {
   fetchDashboard: async (token: string, siteUrl: string, days: 7 | 28 | 90) => {
     const [daily, topQueries, topPages, devices, countries] = await Promise.all([
       gscApi.querySearchAnalytics(token, siteUrl, days, 'date', 90),
-      gscApi.querySearchAnalytics(token, siteUrl, days, 'query', 8),
-      gscApi.querySearchAnalytics(token, siteUrl, days, 'page', 8),
+      gscApi.querySearchAnalytics(token, siteUrl, days, 'query', 100),
+      gscApi.querySearchAnalytics(token, siteUrl, days, 'page', 100),
       gscApi.querySearchAnalytics(token, siteUrl, days, 'device', 10),
-      gscApi.querySearchAnalytics(token, siteUrl, days, 'country', 8),
+      gscApi.querySearchAnalytics(token, siteUrl, days, 'country', 25),
     ])
     return {
       daily: [...daily].sort((a, b) => (a.keys[0] || '').localeCompare(b.keys[0] || '')),
