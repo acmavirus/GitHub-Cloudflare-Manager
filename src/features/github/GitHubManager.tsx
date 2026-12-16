@@ -18,12 +18,14 @@ import { githubApi } from './api'
 import { GitHubRepo } from '../../types'
 import { useAppStore } from '../../lib/useAppStore'
 import { copyToClipboard, formatDate } from '../../lib/utils'
+import { localDb, formatSyncedAt } from '../../lib/db'
 
 export const GitHubManager: React.FC = () => {
   const { githubToken, addToast, showConfirm } = useAppStore()
 
   const [repos, setRepos] = useState<GitHubRepo[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [syncedAt, setSyncedAt] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [filterType, setFilterType] = useState<'all' | 'public' | 'private' | 'forks'>('all')
   const [sortBy, setSortBy] = useState<'updated' | 'stars' | 'name'>('updated')
@@ -41,6 +43,9 @@ export const GitHubManager: React.FC = () => {
     try {
       const data = await githubApi.getRepos(githubToken)
       setRepos(data)
+      const ts = await localDb.setCache('github', 'repos', data)
+      setSyncedAt(ts)
+      addToast({ type: 'success', message: `Đã cập nhật ${data.length} repositories vào DB local.` })
     } catch (err: any) {
       addToast({
         type: 'error',
@@ -53,7 +58,17 @@ export const GitHubManager: React.FC = () => {
   }
 
   useEffect(() => {
-    fetchRepos()
+    let active = true
+    localDb.getCache<GitHubRepo[]>('github', 'repos').then((cached) => {
+      if (!active) return
+      if (cached) {
+        setRepos(cached.data)
+        setSyncedAt(cached.syncedAt)
+      }
+    })
+    return () => {
+      active = false
+    }
   }, [githubToken])
 
   // Filter & Sort
@@ -103,13 +118,13 @@ export const GitHubManager: React.FC = () => {
 
     try {
       await githubApi.renameRepo(githubToken, repo.owner.login, repo.name, newName.trim())
-      setRepos((prev) =>
-        prev.map((r) =>
-          r.id === repo.id
-            ? { ...r, name: newName.trim(), full_name: `${repo.owner.login}/${newName.trim()}` }
-            : r
-        )
+      const nextRepos = repos.map((r) =>
+        r.id === repo.id
+          ? { ...r, name: newName.trim(), full_name: `${repo.owner.login}/${newName.trim()}` }
+          : r
       )
+      setRepos(nextRepos)
+      await localDb.setCache('github', 'repos', nextRepos)
       addToast({
         type: 'success',
         title: 'Đổi tên thành công',
@@ -133,7 +148,9 @@ export const GitHubManager: React.FC = () => {
         if (!githubToken) return
         try {
           await githubApi.deleteRepo(githubToken, repo.owner.login, repo.name)
-          setRepos((prev) => prev.filter((r) => r.id !== repo.id))
+          const nextRepos = repos.filter((r) => r.id !== repo.id)
+          setRepos(nextRepos)
+          await localDb.setCache('github', 'repos', nextRepos)
           addToast({
             type: 'success',
             title: 'Đã xóa repository',
@@ -229,14 +246,20 @@ export const GitHubManager: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
+          {syncedAt && (
+            <span className="text-[10px] font-mono text-[var(--text-muted)] hidden sm:inline">
+              DB: {formatSyncedAt(syncedAt)}
+            </span>
+          )}
           <button
             onClick={fetchRepos}
             disabled={loading}
-            title="Làm mới danh sách"
-            className="p-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-mid)] transition-colors"
+            title="Cập nhật danh sách từ GitHub vào DB local"
+            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
           >
-            <RotateCw size={14} className={loading ? 'animate-spin text-indigo-400' : ''} />
+            <RotateCw size={13} className={loading ? 'animate-spin' : ''} />
+            <span>Cập nhật</span>
           </button>
         </div>
       </div>
@@ -273,8 +296,20 @@ export const GitHubManager: React.FC = () => {
             <span>Đang tải danh sách repositories từ GitHub...</span>
           </div>
         ) : filteredRepos.length === 0 ? (
-          <div className="py-16 text-center text-xs text-[var(--text-muted)]">
-            Không tìm thấy repository nào phù hợp với bộ lọc.
+          <div className="py-16 text-center text-xs text-[var(--text-muted)] space-y-3">
+            <div>
+              {repos.length === 0 && !syncedAt
+                ? 'Chưa có dữ liệu Repositories trong DB local.'
+                : 'Không tìm thấy repository nào phù hợp với bộ lọc.'}
+            </div>
+            {repos.length === 0 && !syncedAt && (
+              <button
+                onClick={fetchRepos}
+                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium"
+              >
+                Cập nhật từ GitHub
+              </button>
+            )}
           </div>
         ) : (
           /* Repositories List */

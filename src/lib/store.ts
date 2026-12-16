@@ -1,60 +1,62 @@
 import { LazyStore } from '@tauri-apps/plugin-store'
 import { isTauri } from './http'
+import { localDb } from './db'
 
-let tauriStore: LazyStore | null = null
+let legacyStore: LazyStore | null = null
 
 if (isTauri()) {
   try {
-    tauriStore = new LazyStore('gitcore-settings.json')
+    legacyStore = new LazyStore('gitcore-settings.json')
   } catch (err) {
-    console.warn('Tauri store init warning, falling back to localStorage:', err)
+    console.warn('Legacy store init warning:', err)
   }
 }
 
 export const appStorage = {
   async get<T>(key: string, defaultValue: T): Promise<T> {
-    if (tauriStore) {
+    try {
+      const dbVal = await localDb.getSetting(key)
+      if (dbVal !== null) {
+        try {
+          return JSON.parse(dbVal) as T
+        } catch {
+          return dbVal as unknown as T
+        }
+      }
+    } catch (e) {
+      console.error('Error reading setting from SQLite DB:', e)
+    }
+
+    // One-time seamless migration from legacy gitcore-settings.json if SQLite doesn't have the key yet
+    if (legacyStore) {
       try {
-        const val = await tauriStore.get<T>(key)
-        return val !== null && val !== undefined ? val : defaultValue
-      } catch (e) {
-        console.error('Error reading from Tauri store:', e)
+        const legacyVal = await legacyStore.get<T>(key)
+        if (legacyVal !== null && legacyVal !== undefined) {
+          await appStorage.set(key, legacyVal)
+          return legacyVal
+        }
+      } catch {
+        // ignore migration failure
       }
     }
-    try {
-      const raw = localStorage.getItem(key)
-      if (raw === null) return defaultValue
-      return JSON.parse(raw) as T
-    } catch {
-      return (localStorage.getItem(key) as unknown as T) || defaultValue
-    }
+
+    return defaultValue
   },
 
   async set<T>(key: string, value: T): Promise<void> {
-    if (tauriStore) {
-      try {
-        await tauriStore.set(key, value)
-        await tauriStore.save()
-      } catch (e) {
-        console.error('Error writing to Tauri store:', e)
-      }
-    }
-    try {
-      localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value))
-    } catch (e) {
-      console.error('Error writing to localStorage:', e)
-    }
+    const serialized = typeof value === 'string' ? value : JSON.stringify(value)
+    await localDb.setSetting(key, serialized)
   },
 
   async remove(key: string): Promise<void> {
-    if (tauriStore) {
+    await localDb.removeSetting(key)
+    if (legacyStore) {
       try {
-        await tauriStore.delete(key)
-        await tauriStore.save()
-      } catch (e) {
-        console.error('Error removing from Tauri store:', e)
+        await legacyStore.delete(key)
+        await legacyStore.save()
+      } catch {
+        // ignore
       }
     }
-    localStorage.removeItem(key)
   },
 }

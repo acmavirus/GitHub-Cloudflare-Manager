@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Settings,
   Trash2,
@@ -13,12 +13,13 @@ import {
   Upload,
   Copy,
   ExternalLink,
+  Database,
 } from 'lucide-react'
 import { useAppStore } from '../../lib/useAppStore'
 import { isTauri } from '../../lib/http'
-import { copyToClipboard } from '../../lib/utils'
+import { copyToClipboard, formatBytes } from '../../lib/utils'
 import { SettingsTab } from '../../types'
-import { appStorage } from '../../lib/store'
+import { localDb, DbStats } from '../../lib/db'
 import { githubApi } from '../github/api'
 import { bingApi } from '../bing/api'
 import { gscApi } from '../search-console/api'
@@ -74,6 +75,19 @@ export const SettingsView: React.FC = () => {
   // Bing API Key state
   const [bingKeyInput, setBingKeyInput] = useState('')
   const [testingBing, setTestingBing] = useState(false)
+
+  // Local SQLite DB stats
+  const [dbStats, setDbStats] = useState<DbStats | null>(null)
+
+  const refreshDbStats = () => {
+    localDb.getStats().then(setDbStats).catch(() => {})
+  }
+
+  useEffect(() => {
+    if (settingsTab === 'general') {
+      refreshDbStats()
+    }
+  }, [settingsTab])
 
   const tabs: TabItem[] = [
     { id: 'general', label: 'Chung & Hệ thống', icon: Settings },
@@ -247,18 +261,28 @@ export const SettingsView: React.FC = () => {
     }
   }
 
+  const handleClearDataCacheOnly = () => {
+    showConfirm({
+      title: 'Xóa cache dữ liệu DB local?',
+      message: 'Xóa dữ liệu đã tải của GitHub, Cloudflare, Search Console, Bing và GA4; giữ nguyên toàn bộ tài khoản & token đăng nhập.',
+      confirmText: 'Xóa cache dữ liệu',
+      isDestructive: true,
+      onConfirm: async () => {
+        await localDb.clearCache()
+        refreshDbStats()
+        addToast({ type: 'success', message: 'Đã xóa toàn bộ cache dữ liệu trong SQLite DB.' })
+      },
+    })
+  }
+
   const handleClearCache = () => {
     showConfirm({
       title: 'Khôi phục cài đặt gốc?',
-      message: 'Toàn bộ tài khoản Cloudflare, token GitHub, Google API và Bing API Key sẽ bị dọn dẹp sạch.',
+      message: 'Toàn bộ tài khoản Cloudflare, token GitHub, Google/Bing và toàn bộ dữ liệu trong SQLite DB sẽ bị dọn dẹp sạch.',
       confirmText: 'Xóa toàn bộ',
       isDestructive: true,
       onConfirm: async () => {
-        await appStorage.remove('github_token')
-        await appStorage.remove('cf_accounts')
-        await appStorage.remove('ga_properties')
-        await appStorage.remove('google_auth')
-        await appStorage.remove('bing_api_key')
+        await localDb.clearAll()
         window.location.reload()
       },
     })
@@ -363,21 +387,62 @@ export const SettingsView: React.FC = () => {
               </div>
             </div>
 
-            {/* Storage Reset */}
-            <div className="p-4 rounded-2xl glass-card space-y-3 border border-rose-500/20">
-              <h3 className="text-xs font-semibold text-rose-400 flex items-center gap-2">
-                <Trash2 size={15} />
-                <span>Vùng an toàn & Dữ liệu</span>
-              </h3>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Xóa bỏ toàn bộ dữ liệu cấu hình lưu trữ cục bộ trên máy và đặt lại ứng dụng về trạng thái ban đầu.
-              </p>
-              <button
-                onClick={handleClearCache}
-                className="px-3.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-rose-400 text-xs font-medium transition-colors"
-              >
-                Dọn sạch bộ nhớ ứng dụng
-              </button>
+            {/* Local SQLite DB & Storage Reset */}
+            <div className="p-4 rounded-2xl glass-card space-y-3 border border-[var(--border-subtle)]">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                  <Database size={15} className="text-emerald-400" />
+                  <span>Cơ sở dữ liệu Local (SQLite)</span>
+                </h3>
+                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                  Manual Sync Only
+                </span>
+              </div>
+
+              {dbStats && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] space-y-1">
+                    <span className="text-[10px] text-[var(--text-muted)] uppercase font-mono">Dung lượng DB</span>
+                    <div className="font-mono font-semibold text-[var(--text-primary)]">
+                      {formatBytes(dbStats.size_bytes)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] space-y-1">
+                    <span className="text-[10px] text-[var(--text-muted)] uppercase font-mono">Cấu hình đã lưu</span>
+                    <div className="font-mono font-semibold text-[var(--text-primary)]">
+                      {dbStats.settings_count} keys
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] space-y-1">
+                    <span className="text-[10px] text-[var(--text-muted)] uppercase font-mono">Bản ghi dữ liệu</span>
+                    <div className="font-mono font-semibold text-[var(--text-primary)]">
+                      {dbStats.cache_count} entries
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {dbStats?.db_path && (
+                <div className="text-[11px] font-mono text-[var(--text-muted)] break-all bg-[var(--bg-base)] p-2.5 rounded-lg border border-[var(--border-subtle)]">
+                  {dbStats.db_path}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  onClick={handleClearDataCacheOnly}
+                  className="px-3.5 py-1.5 rounded-lg bg-[var(--bg-base)] hover:bg-[var(--bg-elevated)] border border-[var(--border-mid)] text-[var(--text-primary)] text-xs font-medium transition-colors"
+                >
+                  Xóa cache dữ liệu (giữ tài khoản)
+                </button>
+                <button
+                  onClick={handleClearCache}
+                  className="px-3.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-rose-400 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                >
+                  <Trash2 size={13} />
+                  <span>Dọn sạch toàn bộ DB & Khôi phục gốc</span>
+                </button>
+              </div>
             </div>
           </div>
         )}

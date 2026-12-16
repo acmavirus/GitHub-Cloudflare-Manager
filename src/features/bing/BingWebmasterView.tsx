@@ -22,6 +22,7 @@ import { useAppStore } from '../../lib/useAppStore'
 import { BingCrawlStat, BingQueryStat, BingQuota, BingSite, BingTrafficStat } from '../../types'
 import { bingApi, formatBingDate } from './api'
 import { copyToClipboard } from '../../lib/utils'
+import { localDb, formatSyncedAt } from '../../lib/db'
 import {
   TrendAreaChart,
   MiniSparkline,
@@ -45,6 +46,7 @@ interface BingSiteData {
   queries: BingQueryStat[]
   traffic: BingTrafficStat[]
   crawlStats: BingCrawlStat[]
+  syncedAt?: string
   error?: string
 }
 
@@ -66,6 +68,7 @@ export const BingWebmasterView: React.FC = () => {
   const [detailFilter, setDetailFilter] = useState('')
 
   const [loadingSites, setLoadingSites] = useState(false)
+  const [sitesSyncedAt, setSitesSyncedAt] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [urlsText, setUrlsText] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -107,20 +110,23 @@ export const BingWebmasterView: React.FC = () => {
         const latestCrawl = crawlStats[crawlStats.length - 1]
         const growthPct = computeGrowthPct(traffic.map((t) => t.Clicks || 0))
 
+        const payload: BingSiteData = {
+          status: 'loaded',
+          clicks,
+          impressions,
+          inIndex: latestCrawl?.InIndex ?? 0,
+          crawlErrors: latestCrawl?.CrawlErrors ?? 0,
+          growthPct,
+          quota: qData,
+          queries,
+          traffic,
+          crawlStats,
+        }
+        const ts = await localDb.setCache('bing', `site:${siteUrl}`, payload)
+
         setSiteDataMap((prev) => ({
           ...prev,
-          [siteUrl]: {
-            status: 'loaded',
-            clicks,
-            impressions,
-            inIndex: latestCrawl?.InIndex ?? 0,
-            crawlErrors: latestCrawl?.CrawlErrors ?? 0,
-            growthPct,
-            quota: qData,
-            queries,
-            traffic,
-            crawlStats,
-          },
+          [siteUrl]: { ...payload, syncedAt: ts },
         }))
       } catch (err: any) {
         setSiteDataMap((prev) => ({
@@ -165,9 +171,12 @@ export const BingWebmasterView: React.FC = () => {
     try {
       const list = await bingApi.getSites(bingApiKey)
       setSites(list)
+      const ts = await localDb.setCache('bing', 'sites', list)
+      setSitesSyncedAt(ts)
       if (list.length > 0) {
         setSelectedSite((prev) => (prev && list.some((s) => s.Url === prev) ? prev : list[0].Url))
-        syncAllSites(list)
+        await syncAllSites(list)
+        addToast({ type: 'success', message: `Đã cập nhật ${list.length} sites Bing vào DB local.` })
       }
     } catch (err: any) {
       const msg = err?.message || 'Không thể tải danh sách sites từ Bing Webmaster'
@@ -179,7 +188,32 @@ export const BingWebmasterView: React.FC = () => {
   }, [bingApiKey, syncAllSites, addToast])
 
   useEffect(() => {
-    loadSites()
+    let active = true
+    Promise.all([
+      localDb.getCache<BingSite[]>('bing', 'sites'),
+      localDb.getNamespaceCache<BingSiteData>('bing'),
+    ]).then(([cachedSites, allBingCache]) => {
+      if (!active) return
+      if (cachedSites) {
+        setSites(cachedSites.data)
+        setSitesSyncedAt(cachedSites.syncedAt)
+        if (cachedSites.data.length > 0) {
+          setSelectedSite((prev) =>
+            prev && cachedSites.data.some((s) => s.Url === prev) ? prev : cachedSites.data[0].Url
+          )
+        }
+      }
+      const nextMap: Record<string, BingSiteData> = {}
+      for (const [k, entry] of Object.entries(allBingCache)) {
+        if (k.startsWith('site:')) {
+          nextMap[k.slice(5)] = { ...entry.data, status: 'loaded', syncedAt: entry.syncedAt }
+        }
+      }
+      setSiteDataMap(nextMap)
+    })
+    return () => {
+      active = false
+    }
   }, [bingApiKey])
 
   useEffect(() => {
@@ -338,11 +372,11 @@ export const BingWebmasterView: React.FC = () => {
           <button
             onClick={loadSites}
             disabled={loadingSites}
-            title="Đồng bộ tất cả sites"
-            className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-base)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-sky-400 text-[11px] flex items-center gap-1.5"
+            title="Cập nhật toàn bộ dữ liệu Bing vào DB local"
+            className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center gap-1.5"
           >
-            <RotateCw size={12} className={loadingSites ? 'animate-spin text-sky-400' : ''} />
-            <span>Đồng bộ</span>
+            <RotateCw size={12} className={loadingSites ? 'animate-spin' : ''} />
+            <span>Cập nhật</span>
           </button>
         </div>
       </div>
@@ -408,8 +442,20 @@ export const BingWebmasterView: React.FC = () => {
                 <div>{error}</div>
               </div>
             ) : filteredSites.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[var(--text-muted)]">
-                Không có site nào khớp bộ lọc.
+              <div className="py-12 text-center text-xs text-[var(--text-muted)] space-y-3">
+                <div>
+                  {!sitesSyncedAt && sites.length === 0
+                    ? 'Chưa có dữ liệu Bing Webmaster trong DB local.'
+                    : 'Không có site nào khớp bộ lọc.'}
+                </div>
+                {!sitesSyncedAt && sites.length === 0 && (
+                  <button
+                    onClick={loadSites}
+                    className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium"
+                  >
+                    Cập nhật từ Bing
+                  </button>
+                )}
               </div>
             ) : (
               filteredSites.map((s) => {
@@ -517,7 +563,9 @@ export const BingWebmasterView: React.FC = () => {
                     <span>{formatSiteLabel(selectedSite)}</span>
                     <ExternalLink size={13} className="text-[var(--text-muted)]" />
                   </a>
-                  <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">{selectedSite}</div>
+                  <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
+                    {selectedSite} {activeData?.syncedAt ? `• DB: ${formatSyncedAt(activeData.syncedAt)}` : '• Chưa cập nhật'}
+                  </div>
                 </div>
 
                 <button
@@ -526,7 +574,7 @@ export const BingWebmasterView: React.FC = () => {
                   className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-2 transition-colors shrink-0"
                 >
                   <RotateCw size={13} className={activeData?.status === 'loading' ? 'animate-spin' : ''} />
-                  <span>Đồng bộ dữ liệu</span>
+                  <span>Cập nhật dữ liệu</span>
                 </button>
               </div>
 
@@ -570,6 +618,19 @@ export const BingWebmasterView: React.FC = () => {
                   <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
                     <Loader2 size={22} className="animate-spin text-sky-400" />
                     <span>Đang tải dữ liệu Bing cho {formatSiteLabel(selectedSite)}...</span>
+                  </div>
+                ) : !activeData && activeTab !== 'submit' ? (
+                  <div className="py-16 flex flex-col items-center justify-center gap-3 text-center text-xs text-[var(--text-muted)]">
+                    <div>
+                      Chưa có dữ liệu của <span className="font-semibold text-[var(--text-primary)]">{formatSiteLabel(selectedSite)}</span> trong DB local.
+                    </div>
+                    <button
+                      onClick={() => fetchSiteData(selectedSite)}
+                      className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium flex items-center gap-1.5"
+                    >
+                      <RotateCw size={12} />
+                      <span>Cập nhật dữ liệu</span>
+                    </button>
                   </div>
                 ) : activeTab === 'queries' ? (
                   <div className="space-y-3">

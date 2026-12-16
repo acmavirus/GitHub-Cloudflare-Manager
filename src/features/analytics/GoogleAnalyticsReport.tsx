@@ -27,6 +27,7 @@ import {
 } from './gaApi'
 import { loginWithGoogleOAuth } from '../google-auth/oauth'
 import { copyToClipboard, extractDomainCandidate } from '../../lib/utils'
+import { localDb, formatSyncedAt } from '../../lib/db'
 import {
   TrendAreaChart,
   HorizontalShareList,
@@ -50,6 +51,7 @@ interface GaPropertyCache {
   topPages: GaTopPageRow[]
   channels: GaChannelRow[]
   growthPct: number | null
+  syncedAt?: string
   error?: string
 }
 
@@ -80,6 +82,7 @@ export const GoogleAnalyticsReport: React.FC = () => {
   const [detailFilter, setDetailFilter] = useState('')
 
   const [syncingProps, setSyncingProps] = useState(false)
+  const [syncingAll, setSyncingAll] = useState(false)
   const [oauthLoading, setOauthLoading] = useState(false)
 
   const isGoogleConnected = Boolean(googleAuth?.accessToken || googleAuth?.refreshToken)
@@ -116,14 +119,17 @@ export const GoogleAnalyticsReport: React.FC = () => {
         const data = await gaDataApi.fetchDashboard(token, propertyId, targetDays)
         const growthPct = computeGrowthPct(data.daily.map((d) => d.activeUsers))
 
+        const payload: GaPropertyCache = {
+          status: 'loaded',
+          days: targetDays,
+          ...data,
+          growthPct,
+        }
+        const ts = await localDb.setCache('ga4', `property:${targetDays}:${propertyId}`, payload)
+
         setPropDataMap((prev) => ({
           ...prev,
-          [propertyId]: {
-            status: 'loaded',
-            days: targetDays,
-            ...data,
-            growthPct,
-          },
+          [propertyId]: { ...payload, syncedAt: ts },
         }))
       } catch (err: any) {
         setPropDataMap((prev) => ({
@@ -149,6 +155,7 @@ export const GoogleAnalyticsReport: React.FC = () => {
   const syncAllPropertiesData = useCallback(
     async (targetDays: 7 | 28 | 90) => {
       if (!isGoogleConnected || validProperties.length === 0) return
+      setSyncingAll(true)
       try {
         const token = await getValidGoogleToken()
         const queue = [...validProperties]
@@ -159,18 +166,35 @@ export const GoogleAnalyticsReport: React.FC = () => {
           }
         })
         await Promise.all(workers)
+        addToast({ type: 'success', message: `Đã cập nhật dữ liệu GA4 (${targetDays} ngày) vào DB local.` })
       } catch {
         // handled per property
+      } finally {
+        setSyncingAll(false)
       }
     },
-    [isGoogleConnected, validProperties, getValidGoogleToken, fetchPropertyData]
+    [isGoogleConnected, validProperties, getValidGoogleToken, fetchPropertyData, addToast]
   )
 
+  // Read cached GA4 reports strictly from SQLite DB on mount or days switch
   useEffect(() => {
-    if (isGoogleConnected && validProperties.length > 0) {
-      syncAllPropertiesData(days)
+    let active = true
+    localDb.getNamespaceCache<GaPropertyCache>('ga4').then((allGaCache) => {
+      if (!active) return
+      const prefix = `property:${days}:`
+      const nextMap: Record<string, GaPropertyCache> = {}
+      for (const [k, entry] of Object.entries(allGaCache)) {
+        if (k.startsWith(prefix)) {
+          const propId = k.slice(prefix.length)
+          nextMap[propId] = { ...entry.data, status: 'loaded', syncedAt: entry.syncedAt }
+        }
+      }
+      setPropDataMap(nextMap)
+    })
+    return () => {
+      active = false
     }
-  }, [isGoogleConnected, validProperties.length, days])
+  }, [days, validProperties.length])
 
   useEffect(() => {
     setDetailFilter('')
@@ -375,14 +399,25 @@ export const GoogleAnalyticsReport: React.FC = () => {
               </button>
             ))}
           </div>
-          <button
-            onClick={handleSyncPropertiesList}
-            disabled={syncingProps}
-            title="Đồng bộ danh sách Properties từ Google"
-            className="p-1.5 rounded-lg bg-[var(--bg-base)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-sky-400"
-          >
-            <RefreshCw size={13} className={syncingProps ? 'animate-spin text-sky-400' : ''} />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={handleSyncPropertiesList}
+              disabled={syncingProps}
+              title="Đồng bộ danh sách Properties từ Google"
+              className="p-1.5 rounded-lg bg-[var(--bg-base)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-sky-400"
+            >
+              <RefreshCw size={12} className={syncingProps ? 'animate-spin text-sky-400' : ''} />
+            </button>
+            <button
+              onClick={() => syncAllPropertiesData(days)}
+              disabled={syncingAll}
+              title="Cập nhật dữ liệu tất cả Properties vào DB local"
+              className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center gap-1"
+            >
+              <RotateCw size={11} className={syncingAll ? 'animate-spin' : ''} />
+              <span>Cập nhật</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -536,7 +571,8 @@ export const GoogleAnalyticsReport: React.FC = () => {
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-[var(--text-primary)] truncate">{selectedProp.name}</div>
                   <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                    Property ID: {selectedProp.propertyId} • {selectedProp.measurementId}
+                    Property ID: {selectedProp.propertyId} • {selectedProp.measurementId}{' '}
+                    {activeData?.syncedAt ? `• DB: ${formatSyncedAt(activeData.syncedAt)}` : '• Chưa cập nhật'}
                   </div>
                 </div>
 
@@ -546,7 +582,7 @@ export const GoogleAnalyticsReport: React.FC = () => {
                   className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-2 transition-colors shrink-0"
                 >
                   <RotateCw size={13} className={activeData?.status === 'loading' ? 'animate-spin' : ''} />
-                  <span>Đồng bộ {days} ngày</span>
+                  <span>Cập nhật {days} ngày</span>
                 </button>
               </div>
 
@@ -587,6 +623,20 @@ export const GoogleAnalyticsReport: React.FC = () => {
                 ) : activeData?.status === 'error' ? (
                   <div className="py-12 text-center text-xs text-rose-400 space-y-2">
                     <div>{activeData.error || 'Lỗi tải dữ liệu GA4'}</div>
+                  </div>
+                ) : !activeData ? (
+                  <div className="py-16 flex flex-col items-center justify-center gap-3 text-center text-xs text-[var(--text-muted)]">
+                    <div>
+                      Chưa có dữ liệu {days} ngày cho{' '}
+                      <span className="font-semibold text-[var(--text-primary)]">{selectedProp.name}</span> trong DB local.
+                    </div>
+                    <button
+                      onClick={() => fetchPropertyData(selectedProp.propertyId, days)}
+                      className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium flex items-center gap-1.5"
+                    >
+                      <RotateCw size={12} />
+                      <span>Cập nhật {days} ngày</span>
+                    </button>
                   </div>
                 ) : activeTab === 'pages' ? (
                   <div className="space-y-3">

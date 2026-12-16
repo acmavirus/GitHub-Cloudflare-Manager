@@ -14,6 +14,7 @@ import { githubApi } from './api'
 import { GitHubRepo } from '../../types'
 import { useAppStore } from '../../lib/useAppStore'
 import { copyToClipboard } from '../../lib/utils'
+import { localDb, formatSyncedAt } from '../../lib/db'
 
 type Timeframe = 'daily' | 'weekly' | 'monthly'
 
@@ -30,15 +31,40 @@ export const GitHubTrending: React.FC = () => {
   const [query, setQuery] = useState('')
   const [submittedQuery, setSubmittedQuery] = useState('')
   const [repos, setRepos] = useState<GitHubRepo[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [syncedAt, setSyncedAt] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const loadTrending = useCallback(async () => {
+  const cacheKey = `trending:${timeframe}:${submittedQuery}`
+
+  useEffect(() => {
+    let active = true
+    localDb.getCache<GitHubRepo[]>('github', cacheKey).then((cached) => {
+      if (!active) return
+      if (cached) {
+        setRepos(cached.data)
+        setSyncedAt(cached.syncedAt)
+      } else {
+        setRepos([])
+        setSyncedAt(null)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [cacheKey])
+
+  const loadTrending = useCallback(async (overrideQuery?: string) => {
+    const q = overrideQuery !== undefined ? overrideQuery : submittedQuery
+    const key = `trending:${timeframe}:${q}`
     setLoading(true)
     setError(null)
     try {
-      const items = await githubApi.getTrending(timeframe, submittedQuery, githubToken)
+      const items = await githubApi.getTrending(timeframe, q, githubToken)
       setRepos(items)
+      const ts = await localDb.setCache('github', key, items)
+      setSyncedAt(ts)
+      addToast({ type: 'success', message: `Đã cập nhật ${items.length} trending repos vào DB local.` })
     } catch (err: any) {
       const msg = err?.message || 'Không thể tải danh sách GitHub Trending'
       setError(msg)
@@ -48,13 +74,11 @@ export const GitHubTrending: React.FC = () => {
     }
   }, [timeframe, submittedQuery, githubToken, addToast])
 
-  useEffect(() => {
-    loadTrending()
-  }, [loadTrending])
-
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    setSubmittedQuery(query.trim())
+    const clean = query.trim()
+    setSubmittedQuery(clean)
+    loadTrending(clean)
   }
 
   const handleCopyClone = async (cloneUrl: string) => {
@@ -107,13 +131,19 @@ export const GitHubTrending: React.FC = () => {
             ))}
           </div>
 
+          {syncedAt && (
+            <span className="text-[10px] font-mono text-[var(--text-muted)] hidden md:inline">
+              DB: {formatSyncedAt(syncedAt)}
+            </span>
+          )}
           <button
-            onClick={loadTrending}
+            onClick={() => loadTrending()}
             disabled={loading}
-            title="Làm mới GitHub Trending"
-            className="p-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-mid)] transition-colors"
+            title="Cập nhật GitHub Trending vào DB local"
+            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
           >
-            <RotateCw size={14} className={loading ? 'animate-spin text-amber-400' : ''} />
+            <RotateCw size={13} className={loading ? 'animate-spin' : ''} />
+            <span>Cập nhật</span>
           </button>
         </div>
       </div>
@@ -130,16 +160,28 @@ export const GitHubTrending: React.FC = () => {
             <AlertCircle size={28} className="text-rose-400" />
             <div className="text-xs text-rose-400 max-w-md">{error}</div>
             <button
-              onClick={loadTrending}
+              onClick={() => loadTrending()}
               className="px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-mid)] text-xs text-[var(--text-primary)]"
             >
               Thử lại
             </button>
           </div>
         ) : repos.length === 0 ? (
-          <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+          <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-[var(--text-muted)]">
             <Flame size={24} className="text-amber-400/50" />
-            <span>Không tìm thấy repository thịnh hành nào phù hợp.</span>
+            <span>
+              {!syncedAt
+                ? 'Chưa có dữ liệu Trending trong DB local.'
+                : 'Không tìm thấy repository thịnh hành nào phù hợp.'}
+            </span>
+            {!syncedAt && (
+              <button
+                onClick={() => loadTrending()}
+                className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium"
+              >
+                Cập nhật từ GitHub
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pb-4">

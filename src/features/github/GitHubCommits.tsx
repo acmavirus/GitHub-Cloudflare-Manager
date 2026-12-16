@@ -15,6 +15,7 @@ import { githubApi } from './api'
 import { GitHubCommit, GitHubRepo } from '../../types'
 import { useAppStore } from '../../lib/useAppStore'
 import { copyToClipboard, formatDate } from '../../lib/utils'
+import { localDb, formatSyncedAt } from '../../lib/db'
 
 export const GitHubCommits: React.FC = () => {
   const { githubToken, addToast } = useAppStore()
@@ -23,8 +24,24 @@ export const GitHubCommits: React.FC = () => {
   const [selectedRepo, setSelectedRepo] = useState<string>('all')
   const [commits, setCommits] = useState<GitHubCommit[]>([])
   const [search, setSearch] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [syncedAt, setSyncedAt] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const readFromDb = useCallback(async (repoFilter: string) => {
+    const [cachedRepos, cachedCommits] = await Promise.all([
+      localDb.getCache<GitHubRepo[]>('github', 'repos'),
+      localDb.getCache<GitHubCommit[]>('github', `commits:${repoFilter}`),
+    ])
+    if (cachedRepos) setRepos(cachedRepos.data)
+    if (cachedCommits) {
+      setCommits(cachedCommits.data)
+      setSyncedAt(cachedCommits.syncedAt)
+    } else {
+      setCommits([])
+      setSyncedAt(null)
+    }
+  }, [])
 
   const loadReposAndCommits = useCallback(
     async (repoFilter: string, refreshRepos = false) => {
@@ -36,16 +53,20 @@ export const GitHubCommits: React.FC = () => {
         if (currentRepos.length === 0) {
           currentRepos = await githubApi.getRepos(githubToken)
           setRepos(currentRepos)
+          await localDb.setCache('github', 'repos', currentRepos)
         }
 
+        let data: GitHubCommit[]
         if (repoFilter === 'all') {
-          const data = await githubApi.getGlobalCommits(githubToken, currentRepos)
-          setCommits(data)
+          data = await githubApi.getGlobalCommits(githubToken, currentRepos)
         } else {
           const [owner, name] = repoFilter.split('/')
-          const data = await githubApi.getRepoCommits(githubToken, owner, name, 30)
-          setCommits(data)
+          data = await githubApi.getRepoCommits(githubToken, owner, name, 30)
         }
+        setCommits(data)
+        const ts = await localDb.setCache('github', `commits:${repoFilter}`, data)
+        setSyncedAt(ts)
+        addToast({ type: 'success', message: `Đã cập nhật ${data.length} commits vào DB local.` })
       } catch (err: any) {
         const msg = err?.message || 'Không thể tải lịch sử commit'
         setError(msg)
@@ -58,14 +79,13 @@ export const GitHubCommits: React.FC = () => {
   )
 
   useEffect(() => {
-    setRepos([])
     setSelectedRepo('all')
-    loadReposAndCommits('all', true)
-  }, [githubToken])
+    readFromDb('all')
+  }, [githubToken, readFromDb])
 
   const handleRepoChange = (repoFilter: string) => {
     setSelectedRepo(repoFilter)
-    loadReposAndCommits(repoFilter)
+    readFromDb(repoFilter)
   }
 
   const filteredCommits = useMemo(() => {
@@ -120,14 +140,22 @@ export const GitHubCommits: React.FC = () => {
           </select>
         </div>
 
-        <button
-          onClick={() => loadReposAndCommits(selectedRepo, true)}
-          disabled={loading}
-          title="Làm mới danh sách commit"
-          className="p-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-mid)] transition-colors"
-        >
-          <RotateCw size={14} className={loading ? 'animate-spin text-indigo-400' : ''} />
-        </button>
+        <div className="flex items-center gap-2.5">
+          {syncedAt && (
+            <span className="text-[10px] font-mono text-[var(--text-muted)] hidden md:inline">
+              DB: {formatSyncedAt(syncedAt)}
+            </span>
+          )}
+          <button
+            onClick={() => loadReposAndCommits(selectedRepo, true)}
+            disabled={loading}
+            title="Cập nhật danh sách commit vào DB local"
+            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
+          >
+            <RotateCw size={13} className={loading ? 'animate-spin' : ''} />
+            <span>Cập nhật</span>
+          </button>
+        </div>
       </div>
 
       {/* Commit List */}
@@ -149,9 +177,21 @@ export const GitHubCommits: React.FC = () => {
             </button>
           </div>
         ) : filteredCommits.length === 0 ? (
-          <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+          <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-[var(--text-muted)]">
             <GitCommitHorizontal size={24} className="text-[var(--text-muted)]" />
-            <span>Không tìm thấy commit nào phù hợp.</span>
+            <span>
+              {!syncedAt
+                ? 'Chưa có lịch sử commit trong DB local.'
+                : 'Không tìm thấy commit nào phù hợp.'}
+            </span>
+            {!syncedAt && (
+              <button
+                onClick={() => loadReposAndCommits(selectedRepo, true)}
+                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium"
+              >
+                Cập nhật từ GitHub
+              </button>
+            )}
           </div>
         ) : (
           filteredCommits.map((commit) => {

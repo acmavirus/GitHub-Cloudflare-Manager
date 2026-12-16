@@ -1,9 +1,13 @@
+mod db;
+
+use db::{AppDatabase, CacheEntry, CacheRecord, DbStats};
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use tauri::Manager;
 
 #[derive(Serialize, Clone)]
 pub struct OAuthCallbackResult {
@@ -186,6 +190,63 @@ async fn start_google_oauth_listener(port: u16) -> Result<OAuthCallbackResult, S
     res
 }
 
+#[tauri::command]
+fn db_get_setting(db: tauri::State<'_, AppDatabase>, key: String) -> Result<Option<String>, String> {
+    db.get_setting(&key)
+}
+
+#[tauri::command]
+fn db_set_setting(db: tauri::State<'_, AppDatabase>, key: String, value: String) -> Result<(), String> {
+    db.set_setting(&key, &value)
+}
+
+#[tauri::command]
+fn db_remove_setting(db: tauri::State<'_, AppDatabase>, key: String) -> Result<(), String> {
+    db.remove_setting(&key)
+}
+
+#[tauri::command]
+fn db_get_cache(
+    db: tauri::State<'_, AppDatabase>,
+    namespace: String,
+    cache_key: String,
+) -> Result<Option<CacheRecord>, String> {
+    db.get_cache(&namespace, &cache_key)
+}
+
+#[tauri::command]
+fn db_get_namespace_cache(
+    db: tauri::State<'_, AppDatabase>,
+    namespace: String,
+) -> Result<Vec<CacheEntry>, String> {
+    db.get_namespace_cache(&namespace)
+}
+
+#[tauri::command]
+fn db_set_cache(
+    db: tauri::State<'_, AppDatabase>,
+    namespace: String,
+    cache_key: String,
+    payload: String,
+) -> Result<String, String> {
+    db.set_cache(&namespace, &cache_key, &payload)
+}
+
+#[tauri::command]
+fn db_clear_cache(db: tauri::State<'_, AppDatabase>, namespace: Option<String>) -> Result<(), String> {
+    db.clear_cache(namespace.as_deref())
+}
+
+#[tauri::command]
+fn db_clear_all(db: tauri::State<'_, AppDatabase>) -> Result<(), String> {
+    db.clear_all()
+}
+
+#[tauri::command]
+fn db_get_stats(db: tauri::State<'_, AppDatabase>) -> Result<DbStats, String> {
+    db.stats()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -196,9 +257,23 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .invoke_handler(tauri::generate_handler![
             start_google_oauth_listener,
-            cancel_google_oauth_listener
+            cancel_google_oauth_listener,
+            db_get_setting,
+            db_set_setting,
+            db_remove_setting,
+            db_get_cache,
+            db_get_namespace_cache,
+            db_set_cache,
+            db_clear_cache,
+            db_clear_all,
+            db_get_stats
         ])
         .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            let database = AppDatabase::open(data_dir.join("gitcore.db"))
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            app.manage(database);
+
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()

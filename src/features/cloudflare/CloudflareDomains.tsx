@@ -17,11 +17,13 @@ import {
 import { useAppStore } from '../../lib/useAppStore'
 import { cfApi } from './api'
 import { CloudflareZone, CloudflareDnsRecord, CloudflareAccount } from '../../types'
+import { localDb, formatSyncedAt } from '../../lib/db'
 
 export const CloudflareDomains: React.FC = () => {
   const { cfAccounts, addToast, showConfirm, openSettings } = useAppStore()
 
   const [zones, setZones] = useState<CloudflareZone[]>([])
+  const [zonesSyncedAt, setZonesSyncedAt] = useState<string | null>(null)
   const [loadingZones, setLoadingZones] = useState(false)
   const [search, setSearch] = useState('')
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all')
@@ -29,6 +31,7 @@ export const CloudflareDomains: React.FC = () => {
   // Selected Zone for DNS management
   const [activeZone, setActiveZone] = useState<CloudflareZone | null>(null)
   const [dnsRecords, setDnsRecords] = useState<CloudflareDnsRecord[]>([])
+  const [dnsSyncedAt, setDnsSyncedAt] = useState<string | null>(null)
   const [loadingDns, setLoadingDns] = useState(false)
 
   // DNS Record Form Modal
@@ -46,7 +49,7 @@ export const CloudflareDomains: React.FC = () => {
   const [bulkReplacing, setBulkReplacing] = useState(false)
   const [bulkResults, setBulkResults] = useState<{ zone: string; status: string }[]>([])
 
-  // Load zones from all accounts
+  // Load zones from all accounts (manual sync)
   const loadAllZones = async () => {
     if (cfAccounts.length === 0) return
     setLoadingZones(true)
@@ -62,11 +65,24 @@ export const CloudflareDomains: React.FC = () => {
     }
 
     setZones(all)
+    const ts = await localDb.setCache('cloudflare', 'zones', all)
+    setZonesSyncedAt(ts)
     setLoadingZones(false)
+    addToast({ type: 'success', message: `Đã cập nhật ${all.length} domains vào DB local.` })
   }
 
   useEffect(() => {
-    loadAllZones()
+    let active = true
+    localDb.getCache<CloudflareZone[]>('cloudflare', 'zones').then((cached) => {
+      if (!active) return
+      if (cached) {
+        setZones(cached.data)
+        setZonesSyncedAt(cached.syncedAt)
+      }
+    })
+    return () => {
+      active = false
+    }
   }, [cfAccounts])
 
   // Filtered Zones
@@ -82,16 +98,34 @@ export const CloudflareDomains: React.FC = () => {
     })
   }, [zones, selectedAccountId, search])
 
-  // Load DNS records for active zone
+  // Select zone: read DNS from local DB first
+  const selectZone = async (zone: CloudflareZone) => {
+    setActiveZone(zone)
+    const cached = await localDb.getCache<CloudflareDnsRecord[]>('cloudflare', `dns:${zone.id}`)
+    if (cached) {
+      setDnsRecords(cached.data)
+      setDnsSyncedAt(cached.syncedAt)
+    } else {
+      setDnsRecords([])
+      setDnsSyncedAt(null)
+    }
+  }
+
+  // Manual sync DNS records for active zone
   const loadDns = async (zone: CloudflareZone) => {
     setActiveZone(zone)
     setLoadingDns(true)
     const acc = cfAccounts.find((a) => a.id === zone.account.id)
-    if (!acc) return
+    if (!acc) {
+      setLoadingDns(false)
+      return
+    }
 
     try {
       const records = await cfApi.getDnsRecords(acc, zone.id)
       setDnsRecords(records)
+      const ts = await localDb.setCache('cloudflare', `dns:${zone.id}`, records)
+      setDnsSyncedAt(ts)
     } catch (err: any) {
       addToast({ type: 'error', message: err.message || 'Lỗi tải DNS records' })
     } finally {
@@ -148,7 +182,9 @@ export const CloudflareDomains: React.FC = () => {
       onConfirm: async () => {
         try {
           await cfApi.deleteDnsRecord(acc, activeZone.id, record.id)
-          setDnsRecords((prev) => prev.filter((r) => r.id !== record.id))
+          const nextRecords = dnsRecords.filter((r) => r.id !== record.id)
+          setDnsRecords(nextRecords)
+          await localDb.setCache('cloudflare', `dns:${activeZone.id}`, nextRecords)
           addToast({ type: 'info', message: 'Đã xóa bản ghi DNS' })
         } catch (err: any) {
           addToast({ type: 'error', message: err.message })
@@ -232,6 +268,11 @@ export const CloudflareDomains: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          {zonesSyncedAt && (
+            <span className="text-[10px] font-mono text-[var(--text-muted)] hidden lg:inline">
+              DB: {formatSyncedAt(zonesSyncedAt)}
+            </span>
+          )}
           <button
             onClick={() => setShowBulkIpModal(true)}
             className="px-3 py-1.5 rounded-lg bg-orange-600/15 border border-orange-500/30 text-orange-400 hover:bg-orange-600/25 text-xs font-medium flex items-center gap-1.5 transition-all shadow-[0_0_12px_rgba(249,115,22,0.15)]"
@@ -243,9 +284,11 @@ export const CloudflareDomains: React.FC = () => {
           <button
             onClick={loadAllZones}
             disabled={loadingZones}
-            className="p-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            title="Cập nhật danh sách domains từ Cloudflare vào DB local"
+            className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5"
           >
-            <RotateCw size={14} className={loadingZones ? 'animate-spin text-orange-400' : ''} />
+            <RotateCw size={13} className={loadingZones ? 'animate-spin' : ''} />
+            <span>Cập nhật</span>
           </button>
         </div>
       </div>
@@ -271,16 +314,25 @@ export const CloudflareDomains: React.FC = () => {
                 <div>
                   {cfAccounts.length === 0
                     ? 'Chưa có tài khoản Cloudflare nào được cấu hình.'
+                    : !zonesSyncedAt
+                    ? 'Chưa có danh sách domain trong DB local.'
                     : 'Không tìm thấy domain phù hợp.'}
                 </div>
-                {cfAccounts.length === 0 && (
+                {cfAccounts.length === 0 ? (
                   <button
                     onClick={() => openSettings('cloudflare')}
                     className="px-3 py-1.5 rounded-lg bg-orange-600/15 border border-orange-500/30 text-orange-400 hover:bg-orange-600/25 text-xs font-medium transition-colors"
                   >
                     Mở Settings → Cloudflare để thêm tài khoản
                   </button>
-                )}
+                ) : !zonesSyncedAt ? (
+                  <button
+                    onClick={loadAllZones}
+                    className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-medium"
+                  >
+                    Cập nhật Domains
+                  </button>
+                ) : null}
               </div>
             ) : (
               filteredZones.map((z) => {
@@ -288,7 +340,7 @@ export const CloudflareDomains: React.FC = () => {
                 return (
                   <button
                     key={z.id}
-                    onClick={() => loadDns(z)}
+                    onClick={() => selectZone(z)}
                     className={`w-full flex items-center justify-between p-3 rounded-xl text-left transition-all ${
                       isActive
                         ? 'bg-orange-500/15 border border-orange-500/30 text-orange-400 shadow-[0_0_12px_rgba(249,115,22,0.15)]'
@@ -323,23 +375,34 @@ export const CloudflareDomains: React.FC = () => {
                     DNS Records: <span className="text-orange-400">{activeZone.name}</span>
                   </h3>
                   <div className="text-[10px] text-[var(--text-muted)] font-mono">
-                    Zone ID: {activeZone.id}
+                    Zone ID: {activeZone.id} {dnsSyncedAt ? `• DB: ${formatSyncedAt(dnsSyncedAt)}` : '• Chưa đồng bộ'}
                   </div>
                 </div>
 
-                <button
-                  onClick={() => {
-                    setEditingRecord(null)
-                    setRecordName('@')
-                    setRecordContent('')
-                    setRecordType('A')
-                    setShowDnsModal(true)
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-medium text-[11px] flex items-center gap-1 shadow-md shadow-orange-950"
-                >
-                  <Plus size={12} />
-                  <span>Thêm Record</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => loadDns(activeZone)}
+                    disabled={loadingDns}
+                    title="Cập nhật DNS records vào DB local"
+                    className="px-2.5 py-1 rounded-lg bg-[var(--bg-base)] border border-[var(--border-subtle)] hover:border-orange-500/40 text-xs text-[var(--text-primary)] flex items-center gap-1"
+                  >
+                    <RotateCw size={11} className={loadingDns ? 'animate-spin text-orange-400' : ''} />
+                    <span>Cập nhật</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setEditingRecord(null)
+                      setRecordName('@')
+                      setRecordContent('')
+                      setRecordType('A')
+                      setShowDnsModal(true)
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-medium text-[11px] flex items-center gap-1 shadow-md shadow-orange-950"
+                  >
+                    <Plus size={12} />
+                    <span>Thêm Record</span>
+                  </button>
+                </div>
               </div>
 
               <div className="flex-1 overflow-y-auto mt-2 space-y-1.5 pr-1">
@@ -347,6 +410,16 @@ export const CloudflareDomains: React.FC = () => {
                   <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
                     <Loader2 size={20} className="animate-spin text-orange-400" />
                     <span>Đang tải DNS records...</span>
+                  </div>
+                ) : !dnsSyncedAt && dnsRecords.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-[var(--text-muted)] space-y-3">
+                    <div>Chưa có DNS records của zone này trong DB local.</div>
+                    <button
+                      onClick={() => loadDns(activeZone)}
+                      className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-medium"
+                    >
+                      Cập nhật DNS
+                    </button>
                   </div>
                 ) : dnsRecords.length === 0 ? (
                   <div className="py-12 text-center text-xs text-[var(--text-muted)]">

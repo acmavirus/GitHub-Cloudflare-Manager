@@ -15,6 +15,7 @@ import {
 import { useAppStore } from '../../lib/useAppStore'
 import { cfApi } from './api'
 import { CloudflareZone, CloudflareZoneSetting } from '../../types'
+import { localDb, formatSyncedAt } from '../../lib/db'
 
 const SSL_MODES = [
   { value: 'off', label: 'Off' },
@@ -37,6 +38,7 @@ export const CloudflareEdge: React.FC = () => {
   const { cfAccounts, addToast, showConfirm, openSettings } = useAppStore()
 
   const [zones, setZones] = useState<CloudflareZone[]>([])
+  const [zonesSyncedAt, setZonesSyncedAt] = useState<string | null>(null)
   const [loadingZones, setLoadingZones] = useState(false)
   const [search, setSearch] = useState('')
   const [selectedAccountId, setSelectedAccountId] = useState('all')
@@ -44,6 +46,7 @@ export const CloudflareEdge: React.FC = () => {
 
   const [activeZone, setActiveZone] = useState<CloudflareZone | null>(null)
   const [settingsMap, setSettingsMap] = useState<Record<string, CloudflareZoneSetting>>({})
+  const [edgeSyncedAt, setEdgeSyncedAt] = useState<string | null>(null)
   const [loadingSettings, setLoadingSettings] = useState(false)
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [updatingKey, setUpdatingKey] = useState<string | null>(null)
@@ -67,12 +70,25 @@ export const CloudflareEdge: React.FC = () => {
       }
     }
     setZones(all)
+    const ts = await localDb.setCache('cloudflare', 'zones', all)
+    setZonesSyncedAt(ts)
     setLoadingZones(false)
+    addToast({ type: 'success', message: `Đã cập nhật ${all.length} domains vào DB local.` })
   }, [cfAccounts, addToast])
 
   useEffect(() => {
-    loadZones()
-  }, [loadZones])
+    let active = true
+    localDb.getCache<CloudflareZone[]>('cloudflare', 'zones').then((cached) => {
+      if (!active) return
+      if (cached) {
+        setZones(cached.data)
+        setZonesSyncedAt(cached.syncedAt)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [cfAccounts])
 
   const filteredZones = useMemo(() => {
     return zones.filter((z) => {
@@ -81,6 +97,19 @@ export const CloudflareEdge: React.FC = () => {
       return true
     })
   }, [zones, selectedAccountId, search])
+
+  const selectZone = async (zone: CloudflareZone) => {
+    setActiveZone(zone)
+    setSettingsError(null)
+    const cached = await localDb.getCache<Record<string, CloudflareZoneSetting>>('cloudflare', `edge:${zone.id}`)
+    if (cached) {
+      setSettingsMap(cached.data)
+      setEdgeSyncedAt(cached.syncedAt)
+    } else {
+      setSettingsMap({})
+      setEdgeSyncedAt(null)
+    }
+  }
 
   const loadZoneEdgeSettings = async (zone: CloudflareZone) => {
     setActiveZone(zone)
@@ -96,6 +125,8 @@ export const CloudflareEdge: React.FC = () => {
         map[s.id] = s
       })
       setSettingsMap(map)
+      const ts = await localDb.setCache('cloudflare', `edge:${zone.id}`, map)
+      setEdgeSyncedAt(ts)
     } catch (err: any) {
       const msg = err?.message || 'Không thể tải cấu hình Edge & SSL'
       setSettingsError(msg)
@@ -113,7 +144,10 @@ export const CloudflareEdge: React.FC = () => {
     setUpdatingKey(settingId)
     try {
       const updated = await cfApi.updateZoneSetting(acc, activeZone.id, settingId, value)
-      setSettingsMap((prev) => ({ ...prev, [settingId]: updated }))
+      const nextMap = { ...settingsMap, [settingId]: updated }
+      setSettingsMap(nextMap)
+      const ts = await localDb.setCache('cloudflare', `edge:${activeZone.id}`, nextMap)
+      setEdgeSyncedAt(ts)
       addToast({
         type: 'success',
         title: 'Đã cập nhật cấu hình Edge',
@@ -261,6 +295,11 @@ export const CloudflareEdge: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          {zonesSyncedAt && (
+            <span className="text-[10px] font-mono text-[var(--text-muted)] hidden lg:inline">
+              DB: {formatSyncedAt(zonesSyncedAt)}
+            </span>
+          )}
           {selectedZoneIds.size > 0 && (
             <button
               onClick={handleBulkPurge}
@@ -275,10 +314,11 @@ export const CloudflareEdge: React.FC = () => {
           <button
             onClick={loadZones}
             disabled={loadingZones}
-            title="Làm mới danh sách domains"
-            className="p-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            title="Cập nhật danh sách domains vào DB local"
+            className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5"
           >
-            <RotateCw size={14} className={loadingZones ? 'animate-spin text-orange-400' : ''} />
+            <RotateCw size={13} className={loadingZones ? 'animate-spin' : ''} />
+            <span>Cập nhật</span>
           </button>
         </div>
       </div>
@@ -345,7 +385,7 @@ export const CloudflareEdge: React.FC = () => {
                     </button>
 
                     <button
-                      onClick={() => loadZoneEdgeSettings(z)}
+                      onClick={() => selectZone(z)}
                       className="flex-1 flex items-center justify-between text-left min-w-0"
                     >
                       <div className="min-w-0">
@@ -386,22 +426,48 @@ export const CloudflareEdge: React.FC = () => {
                 Thử lại
               </button>
             </div>
+          ) : !edgeSyncedAt && Object.keys(settingsMap).length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center py-16">
+              <Shield size={28} className="text-orange-400/50" />
+              <div className="text-xs text-[var(--text-muted)]">
+                Chưa có dữ liệu Edge của <span className="text-[var(--text-primary)] font-semibold">{activeZone.name}</span> trong DB local.
+              </div>
+              <button
+                onClick={() => loadZoneEdgeSettings(activeZone)}
+                className="px-3.5 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-medium flex items-center gap-1.5"
+              >
+                <RotateCw size={12} />
+                <span>Cập nhật từ Cloudflare</span>
+              </button>
+            </div>
           ) : (
             <div className="space-y-5">
               {/* Zone Header */}
               <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
                 <div>
                   <h3 className="text-sm font-semibold text-[var(--text-primary)]">{activeZone.name}</h3>
-                  <p className="text-[11px] text-[var(--text-muted)] font-mono">Zone ID: {activeZone.id}</p>
+                  <p className="text-[11px] text-[var(--text-muted)] font-mono">
+                    Zone ID: {activeZone.id} {edgeSyncedAt ? `• DB: ${formatSyncedAt(edgeSyncedAt)}` : '• Chưa đồng bộ'}
+                  </p>
                 </div>
-                <button
-                  onClick={() => handlePurgeEverything(activeZone)}
-                  disabled={purging}
-                  className="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-rose-400 text-xs font-medium flex items-center gap-1.5 transition-colors"
-                >
-                  <Trash2 size={13} />
-                  <span>Purge Everything</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => loadZoneEdgeSettings(activeZone)}
+                    disabled={loadingSettings}
+                    className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-base)] border border-[var(--border-subtle)] hover:border-orange-500/40 text-xs text-[var(--text-primary)] flex items-center gap-1.5"
+                  >
+                    <RotateCw size={12} className={loadingSettings ? 'animate-spin text-orange-400' : ''} />
+                    <span>Cập nhật</span>
+                  </button>
+                  <button
+                    onClick={() => handlePurgeEverything(activeZone)}
+                    disabled={purging}
+                    className="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-rose-400 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                  >
+                    <Trash2 size={13} />
+                    <span>Purge Everything</span>
+                  </button>
+                </div>
               </div>
 
               {/* SSL / TLS & Security Controls */}
