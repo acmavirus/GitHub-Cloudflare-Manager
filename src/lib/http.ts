@@ -16,6 +16,33 @@ export async function universalFetch(input: string | URL | Request, init?: Reque
   return window.fetch(input, init)
 }
 
+function isBinaryOrFormBody(body: unknown): boolean {
+  return (
+    body instanceof FormData ||
+    body instanceof Blob ||
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body) ||
+    body instanceof URLSearchParams
+  )
+}
+
+async function sendRequest(
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  url: string,
+  body?: any,
+  headers: Record<string, string> = {}
+) {
+  const isJson = body && typeof body === 'object' && !isBinaryOrFormBody(body)
+  return universalFetch(url, {
+    method,
+    headers: {
+      ...(isJson ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
+    },
+    body: isJson ? JSON.stringify(body) : body,
+  })
+}
+
 export const http = {
   get: async (url: string, headers: Record<string, string> = {}) => {
     return universalFetch(url, {
@@ -24,51 +51,15 @@ export const http = {
     })
   },
 
-  post: async (url: string, body?: any, headers: Record<string, string> = {}) => {
-    const isJson = body && typeof body === 'object' && !(body instanceof FormData)
-    return universalFetch(url, {
-      method: 'POST',
-      headers: {
-        ...(isJson ? { 'Content-Type': 'application/json' } : {}),
-        ...headers,
-      },
-      body: isJson ? JSON.stringify(body) : body,
-    })
-  },
+  post: (url: string, body?: any, headers: Record<string, string> = {}) =>
+    sendRequest('POST', url, body, headers),
 
-  put: async (url: string, body?: any, headers: Record<string, string> = {}) => {
-    const isJson = body && typeof body === 'object' && !(body instanceof FormData)
-    return universalFetch(url, {
-      method: 'PUT',
-      headers: {
-        ...(isJson ? { 'Content-Type': 'application/json' } : {}),
-        ...headers,
-      },
-      body: isJson ? JSON.stringify(body) : body,
-    })
-  },
+  put: (url: string, body?: any, headers: Record<string, string> = {}) =>
+    sendRequest('PUT', url, body, headers),
 
-  patch: async (url: string, body?: any, headers: Record<string, string> = {}) => {
-    const isJson = body && typeof body === 'object' && !(body instanceof FormData)
-    return universalFetch(url, {
-      method: 'PATCH',
-      headers: {
-        ...(isJson ? { 'Content-Type': 'application/json' } : {}),
-        ...headers,
-      },
-      body: isJson ? JSON.stringify(body) : body,
-    })
-  },
+  patch: (url: string, body?: any, headers: Record<string, string> = {}) =>
+    sendRequest('PATCH', url, body, headers),
 
-  delete: async (url: string, body?: any, headers: Record<string, string> = {}) => {
-    const isJson = body && typeof body === 'object' && !(body instanceof FormData)
-    return universalFetch(url, {
-      method: 'DELETE',
-      headers: {
-        ...(isJson ? { 'Content-Type': 'application/json' } : {}),
-        ...headers,
-      },
-      body: isJson ? JSON.stringify(body) : body,
-    })
-  },
+  delete: (url: string, body?: any, headers: Record<string, string> = {}) =>
+    sendRequest('DELETE', url, body, headers),
 }

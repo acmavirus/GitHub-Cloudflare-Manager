@@ -8,6 +8,8 @@ export const GOOGLE_REDIRECT_URI = `http://localhost:${GOOGLE_OAUTH_PORT}/auth/g
 export const GOOGLE_OAUTH_SCOPES = [
   'https://www.googleapis.com/auth/analytics.readonly',
   'https://www.googleapis.com/auth/webmasters',
+  'https://www.googleapis.com/auth/youtube',
+  'https://www.googleapis.com/auth/youtube.upload',
 ]
 
 interface OAuthCallbackResult {

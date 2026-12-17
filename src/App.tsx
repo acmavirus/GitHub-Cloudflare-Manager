@@ -18,6 +18,10 @@ import { GoogleAnalyticsReport } from './features/analytics/GoogleAnalyticsRepor
 import { SearchConsoleView } from './features/search-console/SearchConsoleView'
 import { BingWebmasterView } from './features/bing/BingWebmasterView'
 import { DailymotionView } from './features/dailymotion/DailymotionView'
+import { YouTubeView } from './features/youtube/YouTubeView'
+import { VimeoView } from './features/vimeo/VimeoView'
+import { PeerTubeView } from './features/peertube/PeerTubeView'
+import { BunnyStreamView } from './features/bunnystream/BunnyStreamView'
 import { SettingsView } from './features/settings/SettingsView'
 
 const queryClient = new QueryClient({
@@ -69,6 +73,14 @@ export const AppContent: React.FC = () => {
         return <BingWebmasterView />
       case 'dailymotion':
         return <DailymotionView />
+      case 'youtube':
+        return <YouTubeView />
+      case 'vimeo':
+        return <VimeoView />
+      case 'peertube':
+        return <PeerTubeView />
+      case 'bunnystream':
+        return <BunnyStreamView />
       case 'settings':
         return <SettingsView />
       default:

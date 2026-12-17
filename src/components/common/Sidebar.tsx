@@ -10,8 +10,12 @@ import {
   Search,
   Compass,
   Video,
+  Film,
+  Tv,
+  Clapperboard,
   Settings,
 } from 'lucide-react'
+import { YouTubeIcon } from './Icons'
 import { useAppStore } from '../../lib/useAppStore'
 import { ActiveView } from '../../types'
 
@@ -98,6 +102,26 @@ export const Sidebar: React.FC = () => {
           id: 'dailymotion',
           label: 'Dailymotion',
           icon: Video,
+        },
+        {
+          id: 'youtube',
+          label: 'YouTube',
+          icon: YouTubeIcon,
+        },
+        {
+          id: 'vimeo',
+          label: 'Vimeo',
+          icon: Film,
+        },
+        {
+          id: 'peertube',
+          label: 'PeerTube',
+          icon: Tv,
+        },
+        {
+          id: 'bunnystream',
+          label: 'Bunny Stream',
+          icon: Clapperboard,
         },
       ],
     },

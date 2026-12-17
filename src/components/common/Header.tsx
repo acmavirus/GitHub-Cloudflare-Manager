@@ -28,8 +28,16 @@ export const Header: React.FC = () => {
         return { title: 'Bing Webmaster Tools', desc: 'Thống kê từ khóa, traffic, crawl stats và submit URL trực tiếp lên Bing' }
       case 'dailymotion':
         return { title: 'Dailymotion Studio', desc: 'Quản lý video, upload, playlist và khám phá kênh qua Dailymotion API' }
+      case 'youtube':
+        return { title: 'YouTube Studio', desc: 'Quản lý kênh, upload video, playlists và tìm kiếm YouTube Data API v3' }
+      case 'vimeo':
+        return { title: 'Vimeo Studio', desc: 'Quản lý video, upload TUS/URL và Showcases qua Vimeo API' }
+      case 'peertube':
+        return { title: 'PeerTube Studio', desc: 'Quản lý video, import URL và playlists trên các server PeerTube' }
+      case 'bunnystream':
+        return { title: 'Bunny Stream', desc: 'Quản lý thư viện video CDN, upload/fetch HLS và Collections qua Bunny API' }
       case 'settings':
-        return { title: 'System Settings', desc: 'Cấu hình tập trung: Giao diện, GitHub, Cloudflare, Google API, Bing & Dailymotion' }
+        return { title: 'System Settings', desc: 'Cấu hình tập trung: Giao diện, GitHub, Cloudflare, SEO & Social Studio' }
       default:
         return { title: 'GITCORE Hub', desc: 'DevOps & Site Operations Dashboard' }
     }

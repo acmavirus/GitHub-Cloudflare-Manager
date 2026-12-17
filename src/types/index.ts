@@ -10,6 +10,10 @@ export type ActiveView =
   | 'gsc'
   | 'bing'
   | 'dailymotion'
+  | 'youtube'
+  | 'vimeo'
+  | 'peertube'
+  | 'bunnystream'
   | 'settings'
 
 export type SettingsTab = 'general' | 'github' | 'cloudflare' | 'seo' | 'social'
@@ -282,6 +286,153 @@ export interface DailymotionPlaylist {
   private: boolean
   thumbnail_url?: string
   url: string
+}
+
+// YouTube Studio Types
+export interface YouTubeChannel {
+  id: string
+  title: string
+  customUrl?: string
+  thumbnailUrl?: string
+  subscriberCount: number
+  videoCount: number
+  viewCount: number
+  uploadsPlaylistId?: string
+}
+
+export interface YouTubeVideo {
+  id: string
+  title: string
+  description?: string
+  tags?: string[]
+  categoryId?: string
+  privacyStatus: 'public' | 'unlisted' | 'private'
+  durationSec: number
+  viewCount: number
+  likeCount: number
+  commentCount: number
+  thumbnailUrl?: string
+  publishedAt?: string
+  url: string
+  embedUrl: string
+}
+
+export interface YouTubePlaylist {
+  id: string
+  title: string
+  description?: string
+  privacyStatus: 'public' | 'unlisted' | 'private'
+  itemCount: number
+  thumbnailUrl?: string
+  url: string
+}
+
+// Vimeo Studio Types
+export interface VimeoAccount {
+  id: string
+  name: string
+  accessToken: string
+  userId?: string
+  userName?: string
+  accountType?: string
+}
+
+export interface VimeoVideo {
+  id: string
+  uri: string
+  title: string
+  description?: string
+  privacyView: string
+  status?: string
+  duration: number
+  plays: number
+  likes: number
+  thumbnailUrl?: string
+  url: string
+  embedUrl: string
+  createdTime?: string
+}
+
+export interface VimeoAlbum {
+  id: string
+  uri: string
+  name: string
+  description?: string
+  videosTotal: number
+  privacyView?: string
+  url: string
+}
+
+// PeerTube Studio Types
+export interface PeerTubeAccount {
+  id: string
+  name: string
+  instanceUrl: string
+  username?: string
+  password?: string
+  accessToken: string
+  refreshToken?: string
+  expiresAt?: number
+  channelId?: number
+  channelName?: string
+}
+
+export interface PeerTubeVideo {
+  id: number
+  uuid: string
+  title: string
+  description?: string
+  privacyId: number
+  privacyLabel?: string
+  duration: number
+  views: number
+  likes: number
+  thumbnailUrl?: string
+  url: string
+  embedUrl: string
+  publishedAt?: string
+}
+
+export interface PeerTubePlaylist {
+  id: number
+  uuid: string
+  displayName: string
+  description?: string
+  videosLength: number
+  privacyId: number
+  thumbnailUrl?: string
+  url: string
+}
+
+// Bunny Stream Types
+export interface BunnyAccount {
+  id: string
+  name: string
+  libraryId: string
+  apiKey: string
+  cdnHostname?: string
+}
+
+export interface BunnyVideo {
+  guid: string
+  title: string
+  collectionId?: string
+  status: number
+  lengthSec: number
+  views: number
+  storageSize: number
+  encodeProgress: number
+  thumbnailFileName?: string
+  dateUploaded?: string
+  embedUrl: string
+  hlsUrl?: string
+}
+
+export interface BunnyCollection {
+  guid: string
+  name: string
+  videoCount: number
+  totalSize: number
 }
 
 // Toast Notification

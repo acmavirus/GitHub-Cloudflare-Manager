@@ -7,6 +7,9 @@ import {
   GAProperty,
   GoogleAuthConfig,
   DailymotionAccount,
+  VimeoAccount,
+  PeerTubeAccount,
+  BunnyAccount,
   Toast,
 } from '../types'
 import { appStorage } from './store'
@@ -65,6 +68,26 @@ interface AppState {
   addDailymotionAccount: (account: DailymotionAccount) => void
   updateDailymotionAccount: (id: string, updates: Partial<DailymotionAccount>) => void
   removeDailymotionAccount: (id: string) => void
+
+  // YouTube, Vimeo, PeerTube, Bunny Stream
+  youtubeApiKey: string | null
+  setYoutubeApiKey: (key: string | null) => void
+
+  vimeoAccounts: VimeoAccount[]
+  setVimeoAccounts: (accounts: VimeoAccount[]) => void
+  addVimeoAccount: (account: VimeoAccount) => void
+  removeVimeoAccount: (id: string) => void
+
+  peertubeAccounts: PeerTubeAccount[]
+  setPeerTubeAccounts: (accounts: PeerTubeAccount[]) => void
+  addPeerTubeAccount: (account: PeerTubeAccount) => void
+  updatePeerTubeAccount: (id: string, updates: Partial<PeerTubeAccount>) => void
+  removePeerTubeAccount: (id: string) => void
+
+  bunnyAccounts: BunnyAccount[]
+  setBunnyAccounts: (accounts: BunnyAccount[]) => void
+  addBunnyAccount: (account: BunnyAccount) => void
+  removeBunnyAccount: (id: string) => void
 
   // Toasts
   toasts: Toast[]
@@ -227,6 +250,56 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().setDailymotionAccounts(next)
   },
 
+  // YouTube, Vimeo, PeerTube, Bunny Stream
+  youtubeApiKey: null,
+  setYoutubeApiKey: (youtubeApiKey) => {
+    const clean = youtubeApiKey?.trim() || null
+    set({ youtubeApiKey: clean })
+    if (clean) appStorage.set('youtube_api_key', clean)
+    else appStorage.remove('youtube_api_key')
+  },
+
+  vimeoAccounts: [],
+  setVimeoAccounts: (vimeoAccounts) => {
+    set({ vimeoAccounts })
+    appStorage.set('vimeo_accounts', vimeoAccounts)
+  },
+  addVimeoAccount: (account) => {
+    get().setVimeoAccounts([...get().vimeoAccounts, account])
+  },
+  removeVimeoAccount: (id) => {
+    get().setVimeoAccounts(get().vimeoAccounts.filter((a) => a.id !== id))
+  },
+
+  peertubeAccounts: [],
+  setPeerTubeAccounts: (peertubeAccounts) => {
+    set({ peertubeAccounts })
+    appStorage.set('peertube_accounts', peertubeAccounts)
+  },
+  addPeerTubeAccount: (account) => {
+    get().setPeerTubeAccounts([...get().peertubeAccounts, account])
+  },
+  updatePeerTubeAccount: (id, updates) => {
+    get().setPeerTubeAccounts(
+      get().peertubeAccounts.map((a) => (a.id === id ? { ...a, ...updates } : a))
+    )
+  },
+  removePeerTubeAccount: (id) => {
+    get().setPeerTubeAccounts(get().peertubeAccounts.filter((a) => a.id !== id))
+  },
+
+  bunnyAccounts: [],
+  setBunnyAccounts: (bunnyAccounts) => {
+    set({ bunnyAccounts })
+    appStorage.set('bunny_accounts', bunnyAccounts)
+  },
+  addBunnyAccount: (account) => {
+    get().setBunnyAccounts([...get().bunnyAccounts, account])
+  },
+  removeBunnyAccount: (id) => {
+    get().setBunnyAccounts(get().bunnyAccounts.filter((a) => a.id !== id))
+  },
+
   // Toasts
   toasts: [],
   addToast: (toast) => {
@@ -268,6 +341,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       const googleAuth = await appStorage.get<GoogleAuthConfig | null>('google_auth', null)
       const bingApiKey = await appStorage.get<string | null>('bing_api_key', null)
       const dailymotionAccounts = await appStorage.get<DailymotionAccount[]>('dailymotion_accounts', [])
+      const youtubeApiKey = await appStorage.get<string | null>('youtube_api_key', null)
+      const vimeoAccounts = await appStorage.get<VimeoAccount[]>('vimeo_accounts', [])
+      const peertubeAccounts = await appStorage.get<PeerTubeAccount[]>('peertube_accounts', [])
+      const bunnyAccounts = await appStorage.get<BunnyAccount[]>('bunny_accounts', [])
 
       set({
         theme,
@@ -277,6 +354,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         googleAuth,
         bingApiKey,
         dailymotionAccounts,
+        youtubeApiKey,
+        vimeoAccounts,
+        peertubeAccounts,
+        bunnyAccounts,
         isInitialized: true,
       })
     } catch (e) {

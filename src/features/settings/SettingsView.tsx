@@ -15,6 +15,9 @@ import {
   ExternalLink,
   Database,
   Video,
+  Film,
+  Tv,
+  Clapperboard,
 } from 'lucide-react'
 import { useAppStore } from '../../lib/useAppStore'
 import { isTauri } from '../../lib/http'
@@ -33,7 +36,11 @@ import {
 import { CloudflareAccounts } from '../cloudflare/CloudflareAccounts'
 import { GoogleAnalyticsManager } from '../analytics/GoogleAnalytics'
 import { DailymotionAccounts } from '../dailymotion/DailymotionAccounts'
-import { GitHubIcon } from '../../components/common/Icons'
+import { YouTubeAccounts } from '../youtube/YouTubeAccounts'
+import { VimeoAccounts } from '../vimeo/VimeoAccounts'
+import { PeerTubeAccounts } from '../peertube/PeerTubeAccounts'
+import { BunnyAccounts } from '../bunnystream/BunnyAccounts'
+import { GitHubIcon, YouTubeIcon } from '../../components/common/Icons'
 
 interface TabItem {
   id: SettingsTab
@@ -59,9 +66,14 @@ export const SettingsView: React.FC = () => {
     bingApiKey,
     setBingApiKey,
     dailymotionAccounts,
+    vimeoAccounts,
+    peertubeAccounts,
+    bunnyAccounts,
     addToast,
     showConfirm,
   } = useAppStore()
+
+  const [socialPlatformTab, setSocialPlatformTab] = useState<'dailymotion' | 'youtube' | 'vimeo' | 'peertube' | 'bunny'>('dailymotion')
 
   // GitHub PAT form state
   const [tokenInput, setTokenInput] = useState('')
@@ -116,7 +128,17 @@ export const SettingsView: React.FC = () => {
       id: 'social',
       label: 'Social Studio',
       icon: Video,
-      badge: dailymotionAccounts.length > 0 ? dailymotionAccounts.length : undefined,
+      badge:
+        dailymotionAccounts.length +
+          vimeoAccounts.length +
+          peertubeAccounts.length +
+          bunnyAccounts.length >
+        0
+          ? dailymotionAccounts.length +
+            vimeoAccounts.length +
+            peertubeAccounts.length +
+            bunnyAccounts.length
+          : undefined,
     },
   ]
 
@@ -742,7 +764,46 @@ export const SettingsView: React.FC = () => {
         )}
 
         {settingsTab === 'social' && (
-          <DailymotionAccounts embedded />
+          <div className="space-y-5">
+            <div className="flex flex-wrap gap-2 pb-3 border-b border-[var(--border-subtle)]">
+              {[
+                { id: 'dailymotion', label: 'Dailymotion', icon: Video, count: dailymotionAccounts.length },
+                { id: 'youtube', label: 'YouTube', icon: YouTubeIcon, count: googleAuth ? 1 : 0 },
+                { id: 'vimeo', label: 'Vimeo', icon: Film, count: vimeoAccounts.length },
+                { id: 'peertube', label: 'PeerTube', icon: Tv, count: peertubeAccounts.length },
+                { id: 'bunny', label: 'Bunny Stream', icon: Clapperboard, count: bunnyAccounts.length },
+              ].map((p) => {
+                const Icon = p.icon
+                const active = socialPlatformTab === p.id
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSocialPlatformTab(p.id as any)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-2 border transition-all ${
+                      active
+                        ? 'bg-indigo-600/20 border-indigo-500/40 text-indigo-300'
+                        : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Icon size={13} />
+                    <span>{p.label}</span>
+                    {p.count > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-[var(--bg-elevated)] text-[10px] font-mono">
+                        {p.count}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+
+            {socialPlatformTab === 'dailymotion' && <DailymotionAccounts embedded />}
+            {socialPlatformTab === 'youtube' && <YouTubeAccounts embedded />}
+            {socialPlatformTab === 'vimeo' && <VimeoAccounts embedded />}
+            {socialPlatformTab === 'peertube' && <PeerTubeAccounts embedded />}
+            {socialPlatformTab === 'bunny' && <BunnyAccounts embedded />}
+          </div>
         )}
       </div>
     </div>
