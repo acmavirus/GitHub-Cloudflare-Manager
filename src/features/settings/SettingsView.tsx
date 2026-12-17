@@ -14,6 +14,7 @@ import {
   Copy,
   ExternalLink,
   Database,
+  Video,
 } from 'lucide-react'
 import { useAppStore } from '../../lib/useAppStore'
 import { isTauri } from '../../lib/http'
@@ -31,6 +32,7 @@ import {
 } from '../google-auth/oauth'
 import { CloudflareAccounts } from '../cloudflare/CloudflareAccounts'
 import { GoogleAnalyticsManager } from '../analytics/GoogleAnalytics'
+import { DailymotionAccounts } from '../dailymotion/DailymotionAccounts'
 import { GitHubIcon } from '../../components/common/Icons'
 
 interface TabItem {
@@ -56,6 +58,7 @@ export const SettingsView: React.FC = () => {
     setGoogleAuth,
     bingApiKey,
     setBingApiKey,
+    dailymotionAccounts,
     addToast,
     showConfirm,
   } = useAppStore()
@@ -108,6 +111,12 @@ export const SettingsView: React.FC = () => {
       label: 'SEO & GA4',
       icon: BarChart3,
       badge: gaProperties.length > 0 ? gaProperties.length : undefined,
+    },
+    {
+      id: 'social',
+      label: 'Social Studio',
+      icon: Video,
+      badge: dailymotionAccounts.length > 0 ? dailymotionAccounts.length : undefined,
     },
   ]
 
@@ -730,6 +739,10 @@ export const SettingsView: React.FC = () => {
               <GoogleAnalyticsManager embedded />
             </div>
           </div>
+        )}
+
+        {settingsTab === 'social' && (
+          <DailymotionAccounts embedded />
         )}
       </div>
     </div>

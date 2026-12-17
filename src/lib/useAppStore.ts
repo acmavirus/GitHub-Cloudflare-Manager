@@ -6,6 +6,7 @@ import {
   CloudflareAccount,
   GAProperty,
   GoogleAuthConfig,
+  DailymotionAccount,
   Toast,
 } from '../types'
 import { appStorage } from './store'
@@ -57,6 +58,13 @@ interface AppState {
   // Bing Webmaster
   bingApiKey: string | null
   setBingApiKey: (key: string | null) => void
+
+  // Dailymotion Social Studio
+  dailymotionAccounts: DailymotionAccount[]
+  setDailymotionAccounts: (accounts: DailymotionAccount[]) => void
+  addDailymotionAccount: (account: DailymotionAccount) => void
+  updateDailymotionAccount: (id: string, updates: Partial<DailymotionAccount>) => void
+  removeDailymotionAccount: (id: string) => void
 
   // Toasts
   toasts: Toast[]
@@ -200,6 +208,25 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  // Dailymotion Social Studio
+  dailymotionAccounts: [],
+  setDailymotionAccounts: (dailymotionAccounts) => {
+    set({ dailymotionAccounts })
+    appStorage.set('dailymotion_accounts', dailymotionAccounts)
+  },
+  addDailymotionAccount: (account) => {
+    const next = [...get().dailymotionAccounts, account]
+    get().setDailymotionAccounts(next)
+  },
+  updateDailymotionAccount: (id, updates) => {
+    const next = get().dailymotionAccounts.map((a) => (a.id === id ? { ...a, ...updates } : a))
+    get().setDailymotionAccounts(next)
+  },
+  removeDailymotionAccount: (id) => {
+    const next = get().dailymotionAccounts.filter((a) => a.id !== id)
+    get().setDailymotionAccounts(next)
+  },
+
   // Toasts
   toasts: [],
   addToast: (toast) => {
@@ -240,6 +267,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const gaProperties = await appStorage.get<GAProperty[]>('ga_properties', [])
       const googleAuth = await appStorage.get<GoogleAuthConfig | null>('google_auth', null)
       const bingApiKey = await appStorage.get<string | null>('bing_api_key', null)
+      const dailymotionAccounts = await appStorage.get<DailymotionAccount[]>('dailymotion_accounts', [])
 
       set({
         theme,
@@ -248,6 +276,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         gaProperties,
         googleAuth,
         bingApiKey,
+        dailymotionAccounts,
         isInitialized: true,
       })
     } catch (e) {

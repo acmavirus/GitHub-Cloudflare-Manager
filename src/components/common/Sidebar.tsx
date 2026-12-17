@@ -9,6 +9,7 @@ import {
   BarChart3,
   Search,
   Compass,
+  Video,
   Settings,
 } from 'lucide-react'
 import { useAppStore } from '../../lib/useAppStore'
@@ -87,6 +88,16 @@ export const Sidebar: React.FC = () => {
           id: 'bing',
           label: 'Bing Webmaster',
           icon: Compass,
+        },
+      ],
+    },
+    {
+      title: 'Social Studio',
+      items: [
+        {
+          id: 'dailymotion',
+          label: 'Dailymotion',
+          icon: Video,
         },
       ],
     },

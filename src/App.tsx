@@ -17,6 +17,7 @@ import { DomainLookup } from './features/domain-lookup/DomainLookup'
 import { GoogleAnalyticsReport } from './features/analytics/GoogleAnalyticsReport'
 import { SearchConsoleView } from './features/search-console/SearchConsoleView'
 import { BingWebmasterView } from './features/bing/BingWebmasterView'
+import { DailymotionView } from './features/dailymotion/DailymotionView'
 import { SettingsView } from './features/settings/SettingsView'
 
 const queryClient = new QueryClient({
@@ -66,6 +67,8 @@ export const AppContent: React.FC = () => {
         return <SearchConsoleView />
       case 'bing':
         return <BingWebmasterView />
+      case 'dailymotion':
+        return <DailymotionView />
       case 'settings':
         return <SettingsView />
       default:

@@ -9,9 +9,10 @@ export type ActiveView =
   | 'ga-report'
   | 'gsc'
   | 'bing'
+  | 'dailymotion'
   | 'settings'
 
-export type SettingsTab = 'general' | 'github' | 'cloudflare' | 'seo'
+export type SettingsTab = 'general' | 'github' | 'cloudflare' | 'seo' | 'social'
 
 // GitHub Types
 export interface GitHubUser {
@@ -223,6 +224,64 @@ export interface GAProperty {
   propertyId: string
   measurementId: string
   active: boolean
+}
+
+// Dailymotion Social Studio Types
+export type DailymotionAuthMode = 'client_credentials' | 'password'
+
+export interface DailymotionAccount {
+  id: string
+  name: string
+  apiKey: string
+  apiSecret: string
+  authMode: DailymotionAuthMode
+  username?: string
+  password?: string
+  accessToken?: string
+  refreshToken?: string
+  expiresAt?: number
+  apiFlavor?: 'v1' | 'v2'
+  profileId?: string
+  profileName?: string
+}
+
+export interface DailymotionProfile {
+  id: string
+  username: string
+  displayName: string
+  avatarUrl?: string
+  followersTotal: number
+  videosTotal: number
+  viewsTotal: number
+  url?: string
+}
+
+export interface DailymotionVideo {
+  id: string
+  title: string
+  description?: string
+  channel?: string
+  tags?: string[]
+  published: boolean
+  private: boolean
+  status?: string
+  duration: number
+  views_total: number
+  likes_total: number
+  thumbnail_url?: string
+  url: string
+  embed_url?: string
+  created_time?: number
+}
+
+export interface DailymotionPlaylist {
+  id: string
+  name: string
+  description?: string
+  videos_total: number
+  private: boolean
+  thumbnail_url?: string
+  url: string
 }
 
 // Toast Notification

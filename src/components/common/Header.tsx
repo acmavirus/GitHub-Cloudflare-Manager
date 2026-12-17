@@ -26,8 +26,10 @@ export const Header: React.FC = () => {
         return { title: 'Google Search Console', desc: 'Theo dõi Clicks, Impressions, CTR, kiểm tra Index URL & Sitemaps' }
       case 'bing':
         return { title: 'Bing Webmaster Tools', desc: 'Thống kê từ khóa, traffic, crawl stats và submit URL trực tiếp lên Bing' }
+      case 'dailymotion':
+        return { title: 'Dailymotion Studio', desc: 'Quản lý video, upload, playlist và khám phá kênh qua Dailymotion API' }
       case 'settings':
-        return { title: 'System Settings', desc: 'Cấu hình tập trung: Giao diện, GitHub, Cloudflare, Google API & Bing' }
+        return { title: 'System Settings', desc: 'Cấu hình tập trung: Giao diện, GitHub, Cloudflare, Google API, Bing & Dailymotion' }
       default:
         return { title: 'GITCORE Hub', desc: 'DevOps & Site Operations Dashboard' }
     }
