@@ -17,6 +17,7 @@ import { DomainLookup } from './features/domain-lookup/DomainLookup'
 import { GoogleAnalyticsReport } from './features/analytics/GoogleAnalyticsReport'
 import { SearchConsoleView } from './features/search-console/SearchConsoleView'
 import { BingWebmasterView } from './features/bing/BingWebmasterView'
+import { KeywordToolView } from './features/keyword-tool/KeywordToolView'
 import { DailymotionView } from './features/dailymotion/DailymotionView'
 import { YouTubeView } from './features/youtube/YouTubeView'
 import { VimeoView } from './features/vimeo/VimeoView'
@@ -71,6 +72,8 @@ export const AppContent: React.FC = () => {
         return <SearchConsoleView />
       case 'bing':
         return <BingWebmasterView />
+      case 'keyword-tool':
+        return <KeywordToolView />
       case 'dailymotion':
         return <DailymotionView />
       case 'youtube':

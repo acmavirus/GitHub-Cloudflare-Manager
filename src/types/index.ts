@@ -9,6 +9,7 @@ export type ActiveView =
   | 'ga-report'
   | 'gsc'
   | 'bing'
+  | 'keyword-tool'
   | 'dailymotion'
   | 'youtube'
   | 'vimeo'
@@ -433,6 +434,37 @@ export interface BunnyCollection {
   name: string
   videoCount: number
   totalSize: number
+}
+
+// Keyword Tool (Google Suggest Research) Types
+export type KeywordSourceChannel = 'google' | 'images' | 'news' | 'shopping' | 'youtube'
+export type KeywordCategory = 'suggestions' | 'questions' | 'prepositions' | 'comparisons'
+export type KeywordIntent = 'informational' | 'commercial' | 'transactional' | 'navigational' | 'general'
+
+export interface KeywordSuggestionItem {
+  keyword: string
+  category: KeywordCategory
+  modifier: string
+  relevance: number
+  rank: number
+  hits: number
+  wordCount: number
+  charCount: number
+  intent: KeywordIntent
+  gscClicks?: number
+  gscImpressions?: number
+  gscPosition?: number
+}
+
+export interface KeywordResearchBatch {
+  id: string
+  seed: string
+  channel: KeywordSourceChannel
+  gl: string
+  hl: string
+  depth: 'standard' | 'deep'
+  items: KeywordSuggestionItem[]
+  syncedAt: string
 }
 
 // Toast Notification
