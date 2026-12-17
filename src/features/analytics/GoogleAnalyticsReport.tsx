@@ -15,18 +15,25 @@ import {
   Monitor,
   Layers,
   FileText,
+  Activity,
+  Clock,
+  Zap,
+  Radio,
 } from 'lucide-react'
 import { useAppStore } from '../../lib/useAppStore'
 import {
   gaDataApi,
+  formatDurationSeconds,
   GaOverviewMetrics,
   GaTopPageRow,
   GaChannelRow,
+  GaEventRow,
   GaDailyPoint,
   GaDimensionMetric,
+  GaRealtimeReport,
 } from './gaApi'
 import { loginWithGoogleOAuth } from '../google-auth/oauth'
-import { copyToClipboard, extractDomainCandidate } from '../../lib/utils'
+import { copyToClipboard, extractDomainCandidate, openExternalUrl } from '../../lib/utils'
 import { localDb, formatSyncedAt } from '../../lib/db'
 import {
   TrendAreaChart,
@@ -37,8 +44,8 @@ import {
   downloadTxtFile,
 } from '../../components/common/DashboardCharts'
 
-type GaDetailTab = 'pages' | 'channels' | 'countries' | 'devices' | 'dashboard'
-type FilterBucket = 'all' | 'traffic' | 'zero' | 'nodata'
+type GaDetailTab = 'overview' | 'pages' | 'acquisition' | 'events' | 'audience'
+type FilterBucket = 'all' | 'active' | 'zero' | 'nodata'
 type SortOption = 'users-desc' | 'sessions-desc' | 'views-desc' | 'name-asc'
 
 interface GaPropertyCache {
@@ -47,12 +54,25 @@ interface GaPropertyCache {
   overview: GaOverviewMetrics
   daily: GaDailyPoint[]
   devices: GaDimensionMetric[]
+  osList?: GaDimensionMetric[]
   countries: GaDimensionMetric[]
   topPages: GaTopPageRow[]
   channels: GaChannelRow[]
+  sources?: GaChannelRow[]
+  events?: GaEventRow[]
   growthPct: number | null
   syncedAt?: string
   error?: string
+}
+
+const EMPTY_OVERVIEW: GaOverviewMetrics = {
+  activeUsers: 0,
+  newUsers: 0,
+  sessions: 0,
+  screenPageViews: 0,
+  engagementRate: 0,
+  averageSessionDuration: 0,
+  eventCount: 0,
 }
 
 export const GoogleAnalyticsReport: React.FC = () => {
@@ -72,7 +92,7 @@ export const GoogleAnalyticsReport: React.FC = () => {
   )
 
   const [selectedPropId, setSelectedPropId] = useState<string>(validProperties[0]?.propertyId || '')
-  const [activeTab, setActiveTab] = useState<GaDetailTab>('pages')
+  const [activeTab, setActiveTab] = useState<GaDetailTab>('overview')
   const [days, setDays] = useState<7 | 28 | 90>(28)
 
   const [propSearch, setPropSearch] = useState('')
@@ -84,6 +104,10 @@ export const GoogleAnalyticsReport: React.FC = () => {
   const [syncingProps, setSyncingProps] = useState(false)
   const [syncingAll, setSyncingAll] = useState(false)
   const [oauthLoading, setOauthLoading] = useState(false)
+
+  // Optional manual Realtime check (30m live users)
+  const [realtimeMap, setRealtimeMap] = useState<Record<string, GaRealtimeReport>>({})
+  const [loadingRealtime, setLoadingRealtime] = useState(false)
 
   const isGoogleConnected = Boolean(googleAuth?.accessToken || googleAuth?.refreshToken)
 
@@ -102,12 +126,15 @@ export const GoogleAnalyticsReport: React.FC = () => {
         [propertyId]: {
           ...(prev[propertyId] || {
             days: targetDays,
-            overview: { activeUsers: 0, sessions: 0, screenPageViews: 0, engagementRate: 0 },
+            overview: EMPTY_OVERVIEW,
             daily: [],
             devices: [],
+            osList: [],
             countries: [],
             topPages: [],
             channels: [],
+            sources: [],
+            events: [],
             growthPct: null,
           }),
           status: 'loading',
@@ -137,12 +164,15 @@ export const GoogleAnalyticsReport: React.FC = () => {
           [propertyId]: {
             status: 'error',
             days: targetDays,
-            overview: { activeUsers: 0, sessions: 0, screenPageViews: 0, engagementRate: 0 },
+            overview: EMPTY_OVERVIEW,
             daily: [],
             devices: [],
+            osList: [],
             countries: [],
             topPages: [],
             channels: [],
+            sources: [],
+            events: [],
             growthPct: null,
             error: err?.message,
           },
@@ -176,7 +206,7 @@ export const GoogleAnalyticsReport: React.FC = () => {
     [isGoogleConnected, validProperties, getValidGoogleToken, fetchPropertyData, addToast]
   )
 
-  // Read cached GA4 reports strictly from SQLite DB on mount or days switch
+  // Read cached GA4 reports strictly from SQLite DB on mount or timeframe switch
   useEffect(() => {
     let active = true
     localDb.getNamespaceCache<GaPropertyCache>('ga4').then((allGaCache) => {
@@ -198,7 +228,21 @@ export const GoogleAnalyticsReport: React.FC = () => {
 
   useEffect(() => {
     setDetailFilter('')
-  }, [selectedPropId])
+  }, [selectedPropId, activeTab])
+
+  const handleCheckRealtime = async (propertyId: string) => {
+    if (!isGoogleConnected || !propertyId) return
+    setLoadingRealtime(true)
+    try {
+      const token = await getValidGoogleToken()
+      const rt = await gaDataApi.fetchRealtime(token, propertyId)
+      setRealtimeMap((prev) => ({ ...prev, [propertyId]: rt }))
+    } catch (err: any) {
+      addToast({ type: 'error', title: 'Lỗi GA4 Realtime', message: err?.message })
+    } finally {
+      setLoadingRealtime(false)
+    }
+  }
 
   const handleOAuthConnect = async () => {
     if (!googleAuth?.clientId) {
@@ -252,16 +296,16 @@ export const GoogleAnalyticsReport: React.FC = () => {
   }
 
   const bucketCounts = useMemo(() => {
-    let traffic = 0
+    let active = 0
     let zero = 0
     let nodata = 0
     for (const p of validProperties) {
       const d = propDataMap[p.propertyId]
       if (!d || d.status !== 'loaded') nodata++
-      else if (d.overview.activeUsers > 0 || d.overview.sessions > 0) traffic++
+      else if (d.overview.activeUsers > 0 || d.overview.sessions > 0) active++
       else zero++
     }
-    return { all: validProperties.length, traffic, zero, nodata }
+    return { all: validProperties.length, active, zero, nodata }
   }, [validProperties, propDataMap])
 
   const filteredProperties = useMemo(() => {
@@ -270,7 +314,7 @@ export const GoogleAnalyticsReport: React.FC = () => {
       .filter((p) => {
         if (q && !p.name.toLowerCase().includes(q) && !p.propertyId.includes(q)) return false
         const d = propDataMap[p.propertyId]
-        if (filterBucket === 'traffic') {
+        if (filterBucket === 'active') {
           return d?.status === 'loaded' && (d.overview.activeUsers > 0 || d.overview.sessions > 0)
         }
         if (filterBucket === 'zero') {
@@ -289,26 +333,34 @@ export const GoogleAnalyticsReport: React.FC = () => {
       })
   }, [validProperties, propDataMap, propSearch, filterBucket, sortBy])
 
+  // Weighted engagement rate across active sessions so zero-traffic properties don't skew the average
   const globalKpis = useMemo(() => {
     const loaded = Object.values(propDataMap).filter((d) => d.status === 'loaded')
     const users = loaded.reduce((s, d) => s + d.overview.activeUsers, 0)
     const sessions = loaded.reduce((s, d) => s + d.overview.sessions, 0)
     const views = loaded.reduce((s, d) => s + d.overview.screenPageViews, 0)
-    const avgEng =
-      loaded.length > 0
-        ? (loaded.reduce((s, d) => s + d.overview.engagementRate, 0) / loaded.length) * 100
+    const weightedEngage =
+      sessions > 0
+        ? (loaded.reduce((s, d) => s + d.overview.engagementRate * d.overview.sessions, 0) / sessions) * 100
         : 0
-    return { totalProps: validProperties.length, users, sessions, views, avgEng }
+    return { totalProps: validProperties.length, users, sessions, views, weightedEngage }
   }, [validProperties.length, propDataMap])
 
   const selectedProp = validProperties.find((p) => p.propertyId === selectedPropId)
   const selectedPropDomain = selectedProp ? extractDomainCandidate(selectedProp.name) : null
   const activeData = propDataMap[selectedPropId]
+  const activeRealtime = realtimeMap[selectedPropId]
 
   const filteredPages = useMemo(() => {
     const list = activeData?.topPages || []
     const q = detailFilter.trim().toLowerCase()
     return q ? list.filter((p) => p.path.toLowerCase().includes(q)) : list
+  }, [activeData, detailFilter])
+
+  const filteredEvents = useMemo(() => {
+    const list = activeData?.events || []
+    const q = detailFilter.trim().toLowerCase()
+    return q ? list.filter((ev) => ev.eventName.toLowerCase().includes(q)) : list
   }, [activeData, detailFilter])
 
   if (!isGoogleConnected || validProperties.length === 0) {
@@ -364,60 +416,62 @@ export const GoogleAnalyticsReport: React.FC = () => {
 
   return (
     <div className="flex-1 h-full p-5 overflow-hidden flex flex-col gap-4 animate-fade-in select-none">
-      {/* Top KPI Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 shrink-0">
-        {[
-          { label: 'Properties', val: globalKpis.totalProps.toLocaleString(), icon: BarChart3, color: 'text-sky-400' },
-          { label: 'Active Users', val: globalKpis.users.toLocaleString(), icon: Users, color: 'text-emerald-400' },
-          { label: 'Sessions', val: globalKpis.sessions.toLocaleString(), icon: MousePointerClick, color: 'text-indigo-400' },
-          { label: 'Page Views', val: globalKpis.views.toLocaleString(), icon: Eye, color: 'text-amber-400' },
-          { label: 'Engage TB', val: `${globalKpis.avgEng.toFixed(1)}%`, icon: TrendingUp, color: 'text-violet-400' },
-        ].map((k) => {
-          const Icon = k.icon
-          return (
-            <div key={k.label} className="px-3.5 py-2.5 rounded-xl glass-card flex items-center justify-between">
-              <div>
-                <div className="text-[10px] text-[var(--text-muted)]">{k.label}</div>
-                <div className="text-base font-bold font-mono text-[var(--text-primary)]">{k.val}</div>
+      {/* Top KPI Summary + Unclipped Controls Bar */}
+      <div className="flex flex-wrap xl:flex-nowrap items-stretch gap-3 shrink-0">
+        <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 min-w-0">
+          {[
+            { label: 'Properties', val: globalKpis.totalProps.toLocaleString(), icon: BarChart3, color: 'text-sky-400' },
+            { label: 'Active Users', val: globalKpis.users.toLocaleString(), icon: Users, color: 'text-emerald-400' },
+            { label: 'Sessions', val: globalKpis.sessions.toLocaleString(), icon: MousePointerClick, color: 'text-indigo-400' },
+            { label: 'Page Views', val: globalKpis.views.toLocaleString(), icon: Eye, color: 'text-amber-400' },
+            { label: 'Engage (TB)', val: `${globalKpis.weightedEngage.toFixed(1)}%`, icon: TrendingUp, color: 'text-violet-400' },
+          ].map((k) => {
+            const Icon = k.icon
+            return (
+              <div key={k.label} className="px-3.5 py-2.5 rounded-xl glass-card flex items-center justify-between min-w-0">
+                <div className="min-w-0">
+                  <div className="text-[10px] text-[var(--text-muted)] truncate">{k.label}</div>
+                  <div className="text-base font-bold font-mono text-[var(--text-primary)] truncate">{k.val}</div>
+                </div>
+                <Icon size={17} className={`${k.color} shrink-0 ml-2`} />
               </div>
-              <Icon size={17} className={k.color} />
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
 
-        <div className="px-3 py-2 rounded-xl glass-card flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 bg-[var(--bg-base)] p-0.5 rounded-lg border border-[var(--border-subtle)] text-[10px]">
+        <div className="px-3 py-2 rounded-xl glass-card flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-0.5 bg-[var(--bg-base)] p-0.5 rounded-lg border border-[var(--border-subtle)] text-[10px]">
             {([7, 28, 90] as const).map((d) => (
               <button
                 key={d}
                 onClick={() => setDays(d)}
-                className={`px-2 py-1 rounded-md font-medium ${
-                  days === d ? 'bg-sky-500/20 text-sky-400 font-semibold' : 'text-[var(--text-muted)]'
+                className={`px-2 py-1 rounded-md font-medium whitespace-nowrap ${
+                  days === d ? 'bg-sky-500/20 text-sky-400 font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {d}d
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={handleSyncPropertiesList}
-              disabled={syncingProps}
-              title="Đồng bộ danh sách Properties từ Google"
-              className="p-1.5 rounded-lg bg-[var(--bg-base)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-sky-400"
-            >
-              <RefreshCw size={12} className={syncingProps ? 'animate-spin text-sky-400' : ''} />
-            </button>
-            <button
-              onClick={() => syncAllPropertiesData(days)}
-              disabled={syncingAll}
-              title="Cập nhật dữ liệu tất cả Properties vào DB local"
-              className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center gap-1"
-            >
-              <RotateCw size={11} className={syncingAll ? 'animate-spin' : ''} />
-              <span>Cập nhật</span>
-            </button>
-          </div>
+
+          <button
+            onClick={handleSyncPropertiesList}
+            disabled={syncingProps}
+            title="Đồng bộ danh sách Properties từ Google Analytics"
+            className="p-1.5 rounded-lg bg-[var(--bg-base)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-sky-400 shrink-0"
+          >
+            <RefreshCw size={13} className={syncingProps ? 'animate-spin text-sky-400' : ''} />
+          </button>
+
+          <button
+            onClick={() => syncAllPropertiesData(days)}
+            disabled={syncingAll}
+            title="Cập nhật dữ liệu Analytics của tất cả Properties vào DB local"
+            className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <RotateCw size={12} className={syncingAll ? 'animate-spin' : ''} />
+            <span>Cập nhật</span>
+          </button>
         </div>
       </div>
 
@@ -430,7 +484,7 @@ export const GoogleAnalyticsReport: React.FC = () => {
               <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
                 type="text"
-                placeholder="Tìm property..."
+                placeholder="Tìm property hoặc Property ID..."
                 value={propSearch}
                 onChange={(e) => setPropSearch(e.target.value)}
                 className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] focus:border-sky-500 text-xs text-[var(--text-primary)] outline-none"
@@ -452,9 +506,9 @@ export const GoogleAnalyticsReport: React.FC = () => {
           <div className="flex flex-wrap items-center gap-1.5 shrink-0 pb-2 border-b border-[var(--border-subtle)]">
             {[
               { id: 'all', label: `Tất cả (${bucketCounts.all})` },
-              { id: 'traffic', label: `Có traffic (${bucketCounts.traffic})` },
+              { id: 'active', label: `Có người dùng (${bucketCounts.active})` },
               { id: 'zero', label: `0 Traffic (${bucketCounts.zero})` },
-              { id: 'nodata', label: `Chưa có data (${bucketCounts.nodata})` },
+              { id: 'nodata', label: `Chưa cập nhật (${bucketCounts.nodata})` },
             ].map((pill) => (
               <button
                 key={pill.id}
@@ -518,7 +572,7 @@ export const GoogleAnalyticsReport: React.FC = () => {
                             e.stopPropagation()
                             fetchPropertyData(p.propertyId, days)
                           }}
-                          title="Đồng bộ property này"
+                          title="Cập nhật property này"
                           className="p-1 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-sky-400"
                         >
                           <RotateCw size={12} className={d?.status === 'loading' ? 'animate-spin text-sky-400' : ''} />
@@ -546,9 +600,9 @@ export const GoogleAnalyticsReport: React.FC = () => {
                         </div>
                       </div>
                       <div>
-                        <div className="text-[var(--text-muted)]">Engage</div>
+                        <div className="text-[var(--text-muted)]">Avg Time</div>
                         <div className="font-mono font-semibold text-xs text-[var(--text-secondary)]">
-                          {d?.status === 'loaded' ? `${(d.overview.engagementRate * 100).toFixed(1)}%` : '—'}
+                          {d?.status === 'loaded' ? formatDurationSeconds(d.overview.averageSessionDuration) : '—'}
                         </div>
                       </div>
                     </div>
@@ -559,41 +613,69 @@ export const GoogleAnalyticsReport: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Col: Selected Property Detail Panel */}
+        {/* Right Col: GA4 Analytics Detail Panel */}
         <div className="lg:col-span-7 flex flex-col overflow-hidden glass-card rounded-2xl p-5 gap-3.5">
           {!selectedProp ? (
             <div className="flex-1 flex items-center justify-center text-xs text-[var(--text-muted)]">
-              Chọn một property bên trái để xem chi tiết trang đích, kênh truy cập và dashboard.
+              Chọn một property bên trái để xem báo cáo Google Analytics 4.
             </div>
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-[var(--text-primary)] truncate">{selectedProp.name}</div>
+                  <div className="flex items-center gap-2">
+                    {selectedPropDomain ? (
+                      <a
+                        href={`https://${selectedPropDomain}/`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sm font-bold text-[var(--text-primary)] hover:text-sky-400 inline-flex items-center gap-1.5 truncate"
+                      >
+                        <span>{selectedProp.name}</span>
+                        <ExternalLink size={12} className="text-[var(--text-muted)]" />
+                      </a>
+                    ) : (
+                      <div className="text-sm font-bold text-[var(--text-primary)] truncate">{selectedProp.name}</div>
+                    )}
+                  </div>
                   <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
                     Property ID: {selectedProp.propertyId} • {selectedProp.measurementId}{' '}
                     {activeData?.syncedAt ? `• DB: ${formatSyncedAt(activeData.syncedAt)}` : '• Chưa cập nhật'}
                   </div>
                 </div>
 
-                <button
-                  onClick={() => fetchPropertyData(selectedProp.propertyId, days)}
-                  disabled={activeData?.status === 'loading'}
-                  className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-2 transition-colors shrink-0"
-                >
-                  <RotateCw size={13} className={activeData?.status === 'loading' ? 'animate-spin' : ''} />
-                  <span>Cập nhật {days} ngày</span>
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => handleCheckRealtime(selectedProp.propertyId)}
+                    disabled={loadingRealtime}
+                    title="Kiểm tra người dùng đang trực tuyến trong 30 phút qua"
+                    className="px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                  >
+                    <Radio size={13} className={loadingRealtime ? 'animate-ping' : ''} />
+                    <span>
+                      {activeRealtime ? `Online: ${activeRealtime.activeUsers}` : 'Realtime'}
+                    </span>
+                  </button>
+
+                  <button
+                    onClick={() => fetchPropertyData(selectedProp.propertyId, days)}
+                    disabled={activeData?.status === 'loading'}
+                    className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-2 transition-colors"
+                  >
+                    <RotateCw size={13} className={activeData?.status === 'loading' ? 'animate-spin' : ''} />
+                    <span>Cập nhật {days} ngày</span>
+                  </button>
+                </div>
               </div>
 
-              {/* Sub-tabs */}
+              {/* GA4-specific Sub-tabs */}
               <div className="flex flex-wrap items-center gap-1.5 pb-2.5 border-b border-[var(--border-subtle)] shrink-0">
                 {[
-                  { id: 'pages', label: 'Trang đích', icon: FileText },
-                  { id: 'channels', label: 'Kênh truy cập', icon: Layers },
-                  { id: 'countries', label: 'Quốc gia', icon: Globe2 },
-                  { id: 'devices', label: 'Thiết bị', icon: Monitor },
-                  { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
+                  { id: 'overview', label: 'Tổng quan', icon: BarChart3 },
+                  { id: 'pages', label: 'Trang xem nhiều', icon: FileText },
+                  { id: 'acquisition', label: 'Nguồn & Kênh', icon: Layers },
+                  { id: 'events', label: 'Sự kiện (Events)', icon: Zap },
+                  { id: 'audience', label: 'Địa lý & Thiết bị', icon: Globe2 },
                 ].map((tab) => {
                   const Icon = tab.icon
                   const isActive = activeTab === tab.id
@@ -618,7 +700,7 @@ export const GoogleAnalyticsReport: React.FC = () => {
                 {activeData?.status === 'loading' && activeData.topPages.length === 0 ? (
                   <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
                     <Loader2 size={22} className="animate-spin text-sky-400" />
-                    <span>Đang tải dữ liệu GA4 cho {selectedProp.name}...</span>
+                    <span>Đang tải báo cáo GA4 cho {selectedProp.name}...</span>
                   </div>
                 ) : activeData?.status === 'error' ? (
                   <div className="py-12 text-center text-xs text-rose-400 space-y-2">
@@ -638,32 +720,141 @@ export const GoogleAnalyticsReport: React.FC = () => {
                       <span>Cập nhật {days} ngày</span>
                     </button>
                   </div>
+                ) : activeTab === 'overview' ? (
+                  <div className="space-y-4 pb-2">
+                    {/* Property Behavior Metrics */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {[
+                        {
+                          label: 'Người dùng mới',
+                          val: (activeData.overview.newUsers ?? 0).toLocaleString(),
+                          sub: `Trên ${activeData.overview.activeUsers.toLocaleString()} active users`,
+                          icon: Users,
+                          color: 'text-emerald-400',
+                        },
+                        {
+                          label: 'Thời gian TB / phiên',
+                          val: formatDurationSeconds(activeData.overview.averageSessionDuration ?? 0),
+                          sub: `Tỷ lệ tương tác ${(activeData.overview.engagementRate * 100).toFixed(1)}%`,
+                          icon: Clock,
+                          color: 'text-sky-400',
+                        },
+                        {
+                          label: 'Tổng sự kiện (Events)',
+                          val: (activeData.overview.eventCount ?? 0).toLocaleString(),
+                          sub: `${activeData.overview.screenPageViews.toLocaleString()} lượt xem trang`,
+                          icon: Activity,
+                          color: 'text-amber-400',
+                        },
+                      ].map((m) => {
+                        const Icon = m.icon
+                        return (
+                          <div
+                            key={m.label}
+                            className="p-3 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] space-y-1"
+                          >
+                            <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+                              <span>{m.label}</span>
+                              <Icon size={12} className={m.color} />
+                            </div>
+                            <div className="text-base font-bold font-mono text-[var(--text-primary)]">{m.val}</div>
+                            <div className="text-[10px] text-[var(--text-muted)] truncate">{m.sub}</div>
+                          </div>
+                        )
+                      })}
+                    </div>
+
+                    {/* Optional Realtime Snapshot if user clicked Realtime */}
+                    {activeRealtime && (
+                      <div className="p-3.5 rounded-xl bg-emerald-500/5 border border-emerald-500/25 space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-emerald-400 flex items-center gap-1.5">
+                            <Radio size={13} />
+                            <span>Đang trực tuyến (30 phút qua): {activeRealtime.activeUsers} người dùng</span>
+                          </span>
+                          <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                            {formatSyncedAt(activeRealtime.fetchedAt)}
+                          </span>
+                        </div>
+                        {activeRealtime.topPages.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {activeRealtime.topPages.slice(0, 5).map((rt) => (
+                              <span
+                                key={rt.label}
+                                className="px-2 py-0.5 rounded bg-[var(--bg-base)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-secondary)]"
+                              >
+                                {rt.label} ({rt.users})
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Traffic Trend */}
+                    <TrendAreaChart
+                      title={`Xu hướng người dùng & phiên (${days} ngày qua)`}
+                      subtitle={selectedProp.name}
+                      points={activeData.daily.map((d) => ({
+                        label: d.date,
+                        primary: d.activeUsers,
+                        secondary: d.sessions,
+                      }))}
+                      primaryLabel="Active Users"
+                      secondaryLabel="Sessions"
+                      primaryColor="#38bdf8"
+                      secondaryColor="#6366f1"
+                    />
+
+                    {/* Acquisition & Device quick breakdown */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <HorizontalShareList
+                        title="Kênh truy cập chính"
+                        items={activeData.channels.slice(0, 6).map((c) => ({
+                          label: c.channel,
+                          value: c.sessions,
+                          subtext: `${c.users.toLocaleString()} users`,
+                        }))}
+                        barColor="#38bdf8"
+                        valueSuffix=" sessions"
+                      />
+                      <HorizontalShareList
+                        title="Thiết bị truy cập"
+                        items={activeData.devices.map((d) => ({
+                          label: d.label,
+                          value: d.sessions,
+                          subtext: `${d.users.toLocaleString()} users`,
+                        }))}
+                        barColor="#6366f1"
+                        valueSuffix=" sessions"
+                      />
+                    </div>
+                  </div>
                 ) : activeTab === 'pages' ? (
                   <div className="space-y-3">
                     <DataActionToolbar
                       totalCount={filteredPages.length}
-                      unitLabel="trang đích"
+                      unitLabel="trang đang có lượt xem"
                       searchValue={detailFilter}
                       onSearchChange={setDetailFilter}
-                      searchPlaceholder="Lọc đường dẫn trang..."
+                      searchPlaceholder="Lọc theo đường dẫn (vd: /tools, /blog)..."
                       websiteUrl={selectedPropDomain ? `https://${selectedPropDomain}/` : null}
-                      siteDomain={selectedPropDomain}
-                      copyLabel="Sao chép URL"
+                      copyLabel="Sao chép đường dẫn"
                       onCopyAll={async () => {
                         await copyToClipboard(filteredPages.map((p) => p.path).join('\n'))
                         addToast({ type: 'success', message: `Đã sao chép ${filteredPages.length} đường dẫn` })
                       }}
                       onDownloadTxt={() =>
                         downloadTxtFile(
-                          `${selectedProp.name.replace(/\s+/g, '_')}_pages.txt`,
-                          filteredPages.map((p) => p.path)
+                          `${selectedProp.name.replace(/\s+/g, '_')}_ga4_pages.txt`,
+                          filteredPages.map((p) => `${p.path}\t${p.views}\t${p.users}`)
                         )
                       }
                     />
                     <div className="space-y-1.5">
                       {filteredPages.length === 0 ? (
                         <div className="py-10 text-center text-xs text-[var(--text-muted)]">
-                          Chưa có dữ liệu trang đích.
+                          Chưa có dữ liệu lượt xem trang.
                         </div>
                       ) : (
                         filteredPages.map((row) => (
@@ -671,67 +862,148 @@ export const GoogleAnalyticsReport: React.FC = () => {
                             key={row.path}
                             className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] text-xs"
                           >
-                            <span className="font-mono text-[11px] text-[var(--text-primary)] truncate flex-1">
-                              {row.path}
-                            </span>
-                            <div className="flex items-center gap-4 shrink-0 font-mono text-[11px]">
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span className="font-mono text-[11px] text-[var(--text-primary)] truncate">
+                                {row.path}
+                              </span>
+                              {selectedPropDomain && row.path.startsWith('/') && (
+                                <button
+                                  type="button"
+                                  onClick={() => openExternalUrl(`https://${selectedPropDomain}${row.path}`)}
+                                  title="Mở trang này"
+                                  className="text-[var(--text-muted)] hover:text-sky-400 shrink-0"
+                                >
+                                  <ExternalLink size={11} />
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-3.5 shrink-0 font-mono text-[11px]">
                               <span className="text-emerald-400 font-semibold">
                                 {row.views.toLocaleString()} views
                               </span>
                               <span className="text-sky-400">{row.users.toLocaleString()} users</span>
+                              {row.avgDuration !== undefined && (
+                                <span className="text-[var(--text-muted)]">
+                                  {formatDurationSeconds(row.avgDuration)}
+                                </span>
+                              )}
+                              {row.engagementRate !== undefined && (
+                                <span className="text-violet-400">
+                                  {(row.engagementRate * 100).toFixed(0)}%
+                                </span>
+                              )}
                             </div>
                           </div>
                         ))
                       )}
                     </div>
                   </div>
-                ) : activeTab === 'channels' ? (
-                  <HorizontalShareList
-                    title="Kênh truy cập (Channels)"
-                    items={(activeData?.channels || []).map((c) => ({
-                      label: c.channel,
-                      value: c.sessions,
-                      subtext: `${c.users.toLocaleString()} active users`,
-                    }))}
-                    barColor="#38bdf8"
-                    valueSuffix=" sessions"
-                  />
-                ) : activeTab === 'countries' ? (
-                  <HorizontalShareList
-                    title="Quốc gia hàng đầu"
-                    items={(activeData?.countries || []).map((c) => ({
-                      label: c.label,
-                      value: c.sessions,
-                      subtext: `${c.users.toLocaleString()} active users`,
-                    }))}
-                    barColor="#22c55e"
-                    valueSuffix=" sessions"
-                  />
-                ) : activeTab === 'devices' ? (
-                  <HorizontalShareList
-                    title="Thiết bị (Devices)"
-                    items={(activeData?.devices || []).map((d) => ({
-                      label: d.label,
-                      value: d.sessions,
-                      subtext: `${d.users.toLocaleString()} active users`,
-                    }))}
-                    barColor="#6366f1"
-                    valueSuffix=" sessions"
-                  />
+                ) : activeTab === 'acquisition' ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-2">
+                    <HorizontalShareList
+                      title="Nguồn / Phương tiện (Source / Medium)"
+                      items={(activeData.sources || []).map((s) => ({
+                        label: s.channel,
+                        value: s.sessions,
+                        subtext: `${s.users.toLocaleString()} users${
+                          s.engagementRate !== undefined
+                            ? ` • Engage ${(s.engagementRate * 100).toFixed(1)}%`
+                            : ''
+                        }`,
+                      }))}
+                      barColor="#10b981"
+                      valueSuffix=" sessions"
+                      emptyMessage="Bấm Cập nhật để tải Source / Medium."
+                    />
+                    <HorizontalShareList
+                      title="Nhóm kênh mặc định (Channel Group)"
+                      items={activeData.channels.map((c) => ({
+                        label: c.channel,
+                        value: c.sessions,
+                        subtext: `${c.users.toLocaleString()} users${
+                          c.engagementRate !== undefined
+                            ? ` • Engage ${(c.engagementRate * 100).toFixed(1)}%`
+                            : ''
+                        }`,
+                      }))}
+                      barColor="#38bdf8"
+                      valueSuffix=" sessions"
+                    />
+                  </div>
+                ) : activeTab === 'events' ? (
+                  <div className="space-y-3 pb-2">
+                    <DataActionToolbar
+                      totalCount={filteredEvents.length}
+                      unitLabel="sự kiện GA4"
+                      searchValue={detailFilter}
+                      onSearchChange={setDetailFilter}
+                      searchPlaceholder="Lọc tên sự kiện (vd: page_view, scroll, click)..."
+                    />
+                    <div className="space-y-1.5">
+                      {filteredEvents.length === 0 ? (
+                        <div className="py-10 text-center text-xs text-[var(--text-muted)]">
+                          Chưa có dữ liệu sự kiện (hãy bấm Cập nhật để đồng bộ Events).
+                        </div>
+                      ) : (
+                        filteredEvents.map((ev) => (
+                          <div
+                            key={ev.eventName}
+                            className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--bg-base)] border border-[var(--border-subtle)] text-xs"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Zap size={12} className="text-amber-400 shrink-0" />
+                              <span className="font-mono text-[11px] font-semibold text-[var(--text-primary)] truncate">
+                                {ev.eventName}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-4 shrink-0 font-mono text-[11px]">
+                              <span className="text-amber-400 font-semibold">
+                                {ev.count.toLocaleString()} lần
+                              </span>
+                              <span className="text-sky-400">{ev.users.toLocaleString()} users</span>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
                 ) : (
-                  <TrendAreaChart
-                    title={`Xu hướng truy cập ${days} ngày qua`}
-                    subtitle={selectedProp.name}
-                    points={(activeData?.daily || []).map((d) => ({
-                      label: d.date,
-                      primary: d.activeUsers,
-                      secondary: d.sessions,
-                    }))}
-                    primaryLabel="Active Users"
-                    secondaryLabel="Sessions"
-                    primaryColor="#38bdf8"
-                    secondaryColor="#6366f1"
-                  />
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-2">
+                    <HorizontalShareList
+                      title="Quốc gia hàng đầu"
+                      items={activeData.countries.map((c) => ({
+                        label: c.label,
+                        value: c.sessions,
+                        subtext: `${c.users.toLocaleString()} active users`,
+                      }))}
+                      barColor="#22c55e"
+                      valueSuffix=" sessions"
+                    />
+                    <div className="space-y-4">
+                      <HorizontalShareList
+                        title="Thiết bị (Device Category)"
+                        items={activeData.devices.map((d) => ({
+                          label: d.label,
+                          value: d.sessions,
+                          subtext: `${d.users.toLocaleString()} active users`,
+                        }))}
+                        barColor="#6366f1"
+                        valueSuffix=" sessions"
+                      />
+                      <HorizontalShareList
+                        title="Hệ điều hành (OS)"
+                        items={(activeData.osList || []).map((o) => ({
+                          label: o.label,
+                          value: o.sessions,
+                          subtext: `${o.users.toLocaleString()} active users`,
+                        }))}
+                        barColor="#f59e0b"
+                        valueSuffix=" sessions"
+                        emptyMessage="Bấm Cập nhật để tải hệ điều hành."
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
             </>

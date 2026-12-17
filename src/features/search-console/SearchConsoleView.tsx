@@ -102,8 +102,10 @@ export const SearchConsoleView: React.FC = () => {
 
   const isGoogleConnected = Boolean(googleAuth?.accessToken || googleAuth?.refreshToken)
 
-  const fetchSummaryForSite = useCallback(
-    async (siteUrl: string, targetDays: 7 | 28 | 90, tokenOverride?: string) => {
+  const syncFullSite = useCallback(
+    async (siteUrl: string, targetDays: 7 | 28 | 90, tokenOverride?: string, notify = false) => {
+      if (!isGoogleConnected || !siteUrl) return
+
       setSummaries((prev) => ({
         ...prev,
         [siteUrl]: {
@@ -111,16 +113,29 @@ export const SearchConsoleView: React.FC = () => {
           status: 'loading',
         },
       }))
+      if (notify) setLoadingDetail(true)
 
       try {
         const token = tokenOverride || (await getValidGoogleToken())
-        const dailyRaw = await gscApi.querySearchAnalytics(token, siteUrl, targetDays, 'date', 90)
-        const daily = [...dailyRaw].sort((a, b) => (a.keys[0] || '').localeCompare(b.keys[0] || ''))
-        const clicks = daily.reduce((s, r) => s + r.clicks, 0)
-        const impressions = daily.reduce((s, r) => s + r.impressions, 0)
+        const [dash, sitemaps] = await Promise.all([
+          gscApi.fetchDashboard(token, siteUrl, targetDays),
+          gscApi.getSitemaps(token, siteUrl).catch(() => [] as GscSitemap[]),
+        ])
+
+        const detailPayload: SiteDetailCache = { days: targetDays, ...dash, sitemaps }
+        const detailTs = await localDb.setCache('gsc', `detail:${targetDays}:${siteUrl}`, detailPayload)
+
+        setDetailsCache((prev) => ({
+          ...prev,
+          [siteUrl]: { ...detailPayload, syncedAt: detailTs },
+        }))
+
+        const clicks = dash.daily.reduce((s, r) => s + r.clicks, 0)
+        const impressions = dash.daily.reduce((s, r) => s + r.impressions, 0)
         const ctr = impressions > 0 ? (clicks / impressions) * 100 : 0
-        const position = daily.length > 0 ? daily.reduce((s, r) => s + r.position, 0) / daily.length : 0
-        const growthPct = computeGrowthPct(daily.map((d) => d.clicks))
+        const position =
+          dash.daily.length > 0 ? dash.daily.reduce((s, r) => s + r.position, 0) / dash.daily.length : 0
+        const growthPct = computeGrowthPct(dash.daily.map((d) => d.clicks))
 
         const summaryPayload: SiteSummaryState = {
           status: 'loaded',
@@ -128,15 +143,19 @@ export const SearchConsoleView: React.FC = () => {
           impressions,
           ctr,
           position,
-          daily,
+          daily: dash.daily,
           growthPct,
         }
-        const ts = await localDb.setCache('gsc', `summary:${targetDays}:${siteUrl}`, summaryPayload)
+        const sumTs = await localDb.setCache('gsc', `summary:${targetDays}:${siteUrl}`, summaryPayload)
 
         setSummaries((prev) => ({
           ...prev,
-          [siteUrl]: { ...summaryPayload, syncedAt: ts },
+          [siteUrl]: { ...summaryPayload, syncedAt: sumTs },
         }))
+
+        if (notify) {
+          addToast({ type: 'success', message: `Đã cập nhật dữ liệu ${formatSiteLabel(siteUrl)} vào DB.` })
+        }
       } catch (err: any) {
         setSummaries((prev) => ({
           ...prev,
@@ -151,21 +170,26 @@ export const SearchConsoleView: React.FC = () => {
             error: err?.message,
           },
         }))
+        if (notify) {
+          addToast({ type: 'error', title: 'Lỗi tải chi tiết site', message: err?.message })
+        }
+      } finally {
+        if (notify) setLoadingDetail(false)
       }
     },
-    [getValidGoogleToken]
+    [isGoogleConnected, getValidGoogleToken, addToast]
   )
 
-  const syncAllSummaries = useCallback(
+  const syncAllSites = useCallback(
     async (siteList: GscSite[], targetDays: 7 | 28 | 90) => {
       if (siteList.length === 0) return
       try {
         const token = await getValidGoogleToken()
         const queue = [...siteList]
-        const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+        const workers = Array.from({ length: Math.min(3, queue.length) }, async () => {
           while (queue.length > 0) {
             const next = queue.shift()
-            if (next) await fetchSummaryForSite(next.siteUrl, targetDays, token)
+            if (next) await syncFullSite(next.siteUrl, targetDays, token, false)
           }
         })
         await Promise.all(workers)
@@ -173,7 +197,7 @@ export const SearchConsoleView: React.FC = () => {
         // handled per site
       }
     },
-    [getValidGoogleToken, fetchSummaryForSite]
+    [getValidGoogleToken, syncFullSite]
   )
 
   const loadSites = useCallback(async () => {
@@ -188,8 +212,8 @@ export const SearchConsoleView: React.FC = () => {
       setSitesSyncedAt(ts)
       if (list.length > 0) {
         setSelectedSite((prev) => (prev && list.some((s) => s.siteUrl === prev) ? prev : list[0].siteUrl))
-        await syncAllSummaries(list, days)
-        addToast({ type: 'success', message: `Đã cập nhật ${list.length} sites vào DB local.` })
+        await syncAllSites(list, days)
+        addToast({ type: 'success', message: `Đã cập nhật toàn bộ dữ liệu ${list.length} sites vào DB local.` })
       }
     } catch (err: any) {
       const msg = err?.message || 'Không thể tải danh sách sites Search Console'
@@ -198,7 +222,7 @@ export const SearchConsoleView: React.FC = () => {
     } finally {
       setLoadingSites(false)
     }
-  }, [isGoogleConnected, getValidGoogleToken, days, syncAllSummaries, addToast])
+  }, [isGoogleConnected, getValidGoogleToken, days, syncAllSites, addToast])
 
   // Load sites + cached summaries/details strictly from local SQLite DB on mount or timeframe switch
   const loadFromLocalDb = useCallback(async (targetDays: 7 | 28 | 90) => {
@@ -241,51 +265,9 @@ export const SearchConsoleView: React.FC = () => {
 
   const loadSiteDetail = useCallback(
     async (siteUrl: string, targetDays: 7 | 28 | 90) => {
-      if (!isGoogleConnected || !siteUrl) return
-
-      setLoadingDetail(true)
-      try {
-        const token = await getValidGoogleToken()
-        const [dash, sitemaps] = await Promise.all([
-          gscApi.fetchDashboard(token, siteUrl, targetDays),
-          gscApi.getSitemaps(token, siteUrl).catch(() => [] as GscSitemap[]),
-        ])
-
-        const detailPayload: SiteDetailCache = { days: targetDays, ...dash, sitemaps }
-        const detailTs = await localDb.setCache('gsc', `detail:${targetDays}:${siteUrl}`, detailPayload)
-
-        setDetailsCache((prev) => ({
-          ...prev,
-          [siteUrl]: { ...detailPayload, syncedAt: detailTs },
-        }))
-
-        const clicks = dash.daily.reduce((s, r) => s + r.clicks, 0)
-        const impressions = dash.daily.reduce((s, r) => s + r.impressions, 0)
-        const ctr = impressions > 0 ? (clicks / impressions) * 100 : 0
-        const position = dash.daily.length > 0 ? dash.daily.reduce((s, r) => s + r.position, 0) / dash.daily.length : 0
-        const growthPct = computeGrowthPct(dash.daily.map((d) => d.clicks))
-        const sumPayload: SiteSummaryState = {
-          status: 'loaded',
-          clicks,
-          impressions,
-          ctr,
-          position,
-          daily: dash.daily,
-          growthPct,
-        }
-        const sumTs = await localDb.setCache('gsc', `summary:${targetDays}:${siteUrl}`, sumPayload)
-        setSummaries((prev) => ({
-          ...prev,
-          [siteUrl]: { ...sumPayload, syncedAt: sumTs },
-        }))
-        addToast({ type: 'success', message: `Đã cập nhật dữ liệu ${formatSiteLabel(siteUrl)} vào DB.` })
-      } catch (err: any) {
-        addToast({ type: 'error', title: 'Lỗi tải chi tiết site', message: err?.message })
-      } finally {
-        setLoadingDetail(false)
-      }
+      await syncFullSite(siteUrl, targetDays, undefined, true)
     },
-    [isGoogleConnected, getValidGoogleToken, addToast]
+    [syncFullSite]
   )
 
   useEffect(() => {
@@ -459,33 +441,35 @@ export const SearchConsoleView: React.FC = () => {
   return (
     <div className="flex-1 h-full p-5 overflow-hidden flex flex-col gap-4 animate-fade-in select-none">
       {/* Top KPI Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 shrink-0">
-        {[
-          { label: 'Tổng Sites', val: globalKpis.totalSites.toLocaleString(), icon: Globe2, color: 'text-indigo-400' },
-          { label: 'Tổng Clicks', val: globalKpis.clicks.toLocaleString(), icon: MousePointerClick, color: 'text-emerald-400' },
-          { label: 'Hiển thị', val: globalKpis.impressions.toLocaleString(), icon: Eye, color: 'text-sky-400' },
-          { label: 'CTR TB', val: `${globalKpis.ctr.toFixed(2)}%`, icon: Percent, color: 'text-amber-400' },
-          { label: 'Vị trí TB', val: globalKpis.avgPos > 0 ? globalKpis.avgPos.toFixed(1) : '—', icon: Award, color: 'text-violet-400' },
-        ].map((k) => {
-          const Icon = k.icon
-          return (
-            <div key={k.label} className="px-3.5 py-2.5 rounded-xl glass-card flex items-center justify-between">
-              <div>
-                <div className="text-[10px] text-[var(--text-muted)]">{k.label}</div>
-                <div className="text-base font-bold font-mono text-[var(--text-primary)]">{k.val}</div>
+      <div className="flex flex-wrap xl:flex-nowrap items-stretch gap-3 shrink-0">
+        <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 min-w-0">
+          {[
+            { label: 'Tổng Sites', val: globalKpis.totalSites.toLocaleString(), icon: Globe2, color: 'text-indigo-400' },
+            { label: 'Tổng Clicks', val: globalKpis.clicks.toLocaleString(), icon: MousePointerClick, color: 'text-emerald-400' },
+            { label: 'Hiển thị', val: globalKpis.impressions.toLocaleString(), icon: Eye, color: 'text-sky-400' },
+            { label: 'CTR TB', val: `${globalKpis.ctr.toFixed(2)}%`, icon: Percent, color: 'text-amber-400' },
+            { label: 'Vị trí TB', val: globalKpis.avgPos > 0 ? globalKpis.avgPos.toFixed(1) : '—', icon: Award, color: 'text-violet-400' },
+          ].map((k) => {
+            const Icon = k.icon
+            return (
+              <div key={k.label} className="px-3.5 py-2.5 rounded-xl glass-card flex items-center justify-between min-w-0">
+                <div className="min-w-0">
+                  <div className="text-[10px] text-[var(--text-muted)] truncate">{k.label}</div>
+                  <div className="text-base font-bold font-mono text-[var(--text-primary)] truncate">{k.val}</div>
+                </div>
+                <Icon size={17} className={`${k.color} shrink-0 ml-2`} />
               </div>
-              <Icon size={17} className={k.color} />
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
 
-        <div className="px-3 py-2 rounded-xl glass-card flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 bg-[var(--bg-base)] p-0.5 rounded-lg border border-[var(--border-subtle)] text-[10px]">
+        <div className="px-3 py-2 rounded-xl glass-card flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-0.5 bg-[var(--bg-base)] p-0.5 rounded-lg border border-[var(--border-subtle)] text-[10px]">
             {([7, 28, 90] as const).map((d) => (
               <button
                 key={d}
                 onClick={() => handleDaysChange(d)}
-                className={`px-2 py-1 rounded-md font-medium ${
+                className={`px-2 py-1 rounded-md font-medium whitespace-nowrap ${
                   days === d ? 'bg-indigo-600/20 text-indigo-400 font-semibold' : 'text-[var(--text-muted)]'
                 }`}
               >
@@ -497,7 +481,7 @@ export const SearchConsoleView: React.FC = () => {
             onClick={loadSites}
             disabled={loadingSites}
             title="Cập nhật danh sách sites & tổng quan từ Google vào DB local"
-            className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center gap-1"
+            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <RotateCw size={12} className={loadingSites ? 'animate-spin' : ''} />
             <span>Cập nhật</span>
@@ -627,8 +611,7 @@ export const SearchConsoleView: React.FC = () => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation()
-                            fetchSummaryForSite(s.siteUrl, days)
-                            if (isSelected) loadSiteDetail(s.siteUrl, days)
+                            syncFullSite(s.siteUrl, days, undefined, true)
                           }}
                           title="Đồng bộ site này"
                           className="p-1 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-indigo-400"

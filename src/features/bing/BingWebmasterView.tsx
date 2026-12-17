@@ -347,33 +347,35 @@ export const BingWebmasterView: React.FC = () => {
   return (
     <div className="flex-1 h-full p-5 overflow-hidden flex flex-col gap-4 animate-fade-in select-none">
       {/* Top KPI Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 shrink-0">
-        {[
-          { label: 'Tổng Sites', val: globalKpis.totalSites.toLocaleString(), icon: Globe2, color: 'text-sky-400' },
-          { label: 'Tổng Clicks', val: globalKpis.clicks.toLocaleString(), icon: MousePointerClick, color: 'text-emerald-400' },
-          { label: 'Hiển thị', val: globalKpis.impressions.toLocaleString(), icon: Eye, color: 'text-indigo-400' },
-          { label: 'Đã Index', val: globalKpis.inIndex.toLocaleString(), icon: Compass, color: 'text-cyan-400' },
-          { label: 'Crawl Errors', val: globalKpis.crawlErrors.toLocaleString(), icon: Bug, color: 'text-amber-400' },
-        ].map((k) => {
-          const Icon = k.icon
-          return (
-            <div key={k.label} className="px-3.5 py-2.5 rounded-xl glass-card flex items-center justify-between">
-              <div>
-                <div className="text-[10px] text-[var(--text-muted)]">{k.label}</div>
-                <div className="text-base font-bold font-mono text-[var(--text-primary)]">{k.val}</div>
+      <div className="flex flex-wrap xl:flex-nowrap items-stretch gap-3 shrink-0">
+        <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 min-w-0">
+          {[
+            { label: 'Tổng Sites', val: globalKpis.totalSites.toLocaleString(), icon: Globe2, color: 'text-sky-400' },
+            { label: 'Tổng Clicks', val: globalKpis.clicks.toLocaleString(), icon: MousePointerClick, color: 'text-emerald-400' },
+            { label: 'Hiển thị', val: globalKpis.impressions.toLocaleString(), icon: Eye, color: 'text-indigo-400' },
+            { label: 'Đã Index', val: globalKpis.inIndex.toLocaleString(), icon: Compass, color: 'text-cyan-400' },
+            { label: 'Crawl Errors', val: globalKpis.crawlErrors.toLocaleString(), icon: Bug, color: 'text-amber-400' },
+          ].map((k) => {
+            const Icon = k.icon
+            return (
+              <div key={k.label} className="px-3.5 py-2.5 rounded-xl glass-card flex items-center justify-between min-w-0">
+                <div className="min-w-0">
+                  <div className="text-[10px] text-[var(--text-muted)] truncate">{k.label}</div>
+                  <div className="text-base font-bold font-mono text-[var(--text-primary)] truncate">{k.val}</div>
+                </div>
+                <Icon size={17} className={`${k.color} shrink-0 ml-2`} />
               </div>
-              <Icon size={17} className={k.color} />
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
 
-        <div className="px-3 py-2 rounded-xl glass-card flex items-center justify-between gap-2">
-          <span className="text-[11px] font-mono text-[var(--text-muted)]">Bing API</span>
+        <div className="px-3 py-2 rounded-xl glass-card flex items-center justify-between gap-2 shrink-0">
+          <span className="text-[11px] font-mono text-[var(--text-muted)] whitespace-nowrap">Bing API</span>
           <button
             onClick={loadSites}
             disabled={loadingSites}
             title="Cập nhật toàn bộ dữ liệu Bing vào DB local"
-            className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <RotateCw size={12} className={loadingSites ? 'animate-spin' : ''} />
             <span>Cập nhật</span>
