@@ -1,6 +1,7 @@
 import React, { useId, useState } from 'react'
 import { Copy, Download, ExternalLink, Search } from 'lucide-react'
-import { openExternalUrl } from '../../lib/utils'
+import { openExternalUrl, saveExportFile } from '../../lib/utils'
+import { useAppStore } from '../../lib/useAppStore'
 
 /** Compute growth % comparing the second half of a daily series against the first half. */
 export function computeGrowthPct(values: number[]): number | null {
@@ -12,17 +13,15 @@ export function computeGrowthPct(values: number[]): number | null {
   return ((secondHalf - firstHalf) / firstHalf) * 100
 }
 
-/** Trigger a plain-text file download in the browser/WebView. */
-export function downloadTxtFile(filename: string, lines: string[]) {
-  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
+/** Save a plain-text file natively to Downloads in Tauri or via browser download. */
+export async function downloadTxtFile(filename: string, lines: string[]): Promise<string | null> {
+  const savedPath = await saveExportFile(filename, lines.join('\n'), 'text/plain;charset=utf-8')
+  useAppStore.getState().addToast({
+    type: 'success',
+    title: 'Đã lưu file TXT',
+    message: savedPath ? `Đã lưu tại: ${savedPath}` : `Đã tải xuống ${filename}`,
+  })
+  return savedPath
 }
 
 interface MiniSparklineProps {
@@ -76,8 +75,8 @@ interface DataActionToolbarProps {
   onSearchChange: (val: string) => void
   searchPlaceholder: string
   copyLabel?: string
-  onCopyAll?: () => void
-  onDownloadTxt?: () => void
+  onCopyAll?: () => void | Promise<unknown>
+  onDownloadTxt?: () => void | Promise<unknown>
   websiteUrl?: string | null
   siteDomain?: string | null
 }
@@ -132,7 +131,17 @@ export const DataActionToolbar: React.FC<DataActionToolbarProps> = ({
           {onCopyAll && (
             <button
               type="button"
-              onClick={onCopyAll}
+              onClick={async () => {
+                try {
+                  await onCopyAll()
+                } catch (err: any) {
+                  useAppStore.getState().addToast({
+                    type: 'error',
+                    title: 'Lỗi sao chép',
+                    message: err?.message || 'Không thể sao chép vào clipboard.',
+                  })
+                }
+              }}
               disabled={totalCount === 0}
               className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-elevated)] disabled:opacity-40 border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors"
             >
@@ -143,7 +152,17 @@ export const DataActionToolbar: React.FC<DataActionToolbarProps> = ({
           {onDownloadTxt && (
             <button
               type="button"
-              onClick={onDownloadTxt}
+              onClick={async () => {
+                try {
+                  await onDownloadTxt()
+                } catch (err: any) {
+                  useAppStore.getState().addToast({
+                    type: 'error',
+                    title: 'Lỗi lưu file',
+                    message: err?.message || 'Không thể lưu file TXT.',
+                  })
+                }
+              }}
               disabled={totalCount === 0}
               className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-elevated)] disabled:opacity-40 border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors"
             >

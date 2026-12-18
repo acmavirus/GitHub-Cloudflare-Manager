@@ -247,6 +247,65 @@ fn db_get_stats(db: tauri::State<'_, AppDatabase>) -> Result<DbStats, String> {
     db.stats()
 }
 
+#[tauri::command]
+fn save_export_file(
+    app: tauri::AppHandle,
+    filename: String,
+    content: String,
+) -> Result<String, String> {
+    let sanitized: String = filename
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect();
+    let safe_name = if sanitized.trim().is_empty() {
+        "export.txt".to_string()
+    } else {
+        sanitized.trim().to_string()
+    };
+
+    let target_dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().document_dir())
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(|e| format!("Không tìm thấy thư mục lưu file: {e}"))?;
+
+    std::fs::create_dir_all(&target_dir)
+        .map_err(|e| format!("Không thể tạo thư mục đích: {e}"))?;
+
+    let mut target_path = target_dir.join(&safe_name);
+    if target_path.exists() {
+        let stem = std::path::Path::new(&safe_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("export");
+        let ext = std::path::Path::new(&safe_name)
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        for idx in 1..1000 {
+            let candidate_name = if ext.is_empty() {
+                format!("{stem}_{idx}")
+            } else {
+                format!("{stem}_{idx}.{ext}")
+            };
+            let candidate = target_dir.join(candidate_name);
+            if !candidate.exists() {
+                target_path = candidate;
+                break;
+            }
+        }
+    }
+
+    std::fs::write(&target_path, content.as_bytes())
+        .map_err(|e| format!("Không thể ghi file: {e}"))?;
+
+    Ok(target_path.to_string_lossy().to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -266,7 +325,8 @@ pub fn run() {
             db_set_cache,
             db_clear_cache,
             db_clear_all,
-            db_get_stats
+            db_get_stats,
+            save_export_file
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;

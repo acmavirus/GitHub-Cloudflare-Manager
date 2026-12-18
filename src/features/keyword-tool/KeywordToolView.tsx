@@ -37,7 +37,7 @@ import {
   KEYWORD_MARKETS,
   runGoogleKeywordResearch,
 } from './api'
-import { copyToClipboard, openExternalUrl } from '../../lib/utils'
+import { copyToClipboard, openExternalUrl, saveExportFile } from '../../lib/utils'
 import { localDb, formatSyncedAt } from '../../lib/db'
 import { downloadTxtFile } from '../../components/common/DashboardCharts'
 
@@ -67,7 +67,7 @@ const INTENT_META: Record<KeywordIntent, { label: string; badgeClass: string }> 
   },
 }
 
-function downloadCsvFile(filename: string, items: KeywordSuggestionItem[]) {
+async function downloadCsvFile(filename: string, items: KeywordSuggestionItem[]): Promise<string | null> {
   const escapeCsv = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`
   const header = [
     'Keyword',
@@ -100,17 +100,7 @@ function downloadCsvFile(filename: string, items: KeywordSuggestionItem[]) {
     ].join(',')
   )
   // UTF-8 BOM so Vietnamese characters render cleanly in Excel
-  const blob = new Blob(['\uFEFF' + [header, ...rows].join('\n')], {
-    type: 'text/csv;charset=utf-8',
-  })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
+  return saveExportFile(filename, '\uFEFF' + [header, ...rows].join('\n'), 'text/csv;charset=utf-8')
 }
 
 export const KeywordToolView: React.FC = () => {
@@ -365,23 +355,27 @@ export const KeywordToolView: React.FC = () => {
     })
   }
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     const target = getExportTargetItems()
     if (target.length === 0) return
     const slug = (currentBatch?.seed || 'keywords').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()
-    downloadCsvFile(`keywordtool-${slug}-${gl}.csv`, target)
-    addToast({ type: 'success', message: `Đã xuất ${target.length} từ khóa ra file CSV` })
+    const savedPath = await downloadCsvFile(`keywordtool-${slug}-${gl}.csv`, target)
+    addToast({
+      type: 'success',
+      message: savedPath
+        ? `Đã xuất ${target.length} từ khóa ra: ${savedPath}`
+        : `Đã xuất ${target.length} từ khóa ra file CSV`,
+    })
   }
 
-  const handleExportTxt = () => {
+  const handleExportTxt = async () => {
     const target = getExportTargetItems()
     if (target.length === 0) return
     const slug = (currentBatch?.seed || 'keywords').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()
-    downloadTxtFile(
+    await downloadTxtFile(
       `keywordtool-${slug}-${gl}.txt`,
       target.map((t) => t.keyword)
     )
-    addToast({ type: 'success', message: `Đã xuất ${target.length} từ khóa ra file TXT` })
   }
 
   const handleDeleteHistoryBatch = (batch: KeywordResearchBatch) => {
